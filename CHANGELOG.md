@@ -2,6 +2,12 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.2.2] - 2026-12-06
+
+### Changed
+- Moved `"Created by Nsengiyumva christophe"` attribution into the application window title bar (`Linux Logs Reader - Created by Nsengiyumva christophe`).
+- Configured GitHub Release workflow to publish clean, emoji-free release notes from `CHANGELOG.md`.
+
 ## [1.2.1] - 2026-12-06
 
 ### Changed
