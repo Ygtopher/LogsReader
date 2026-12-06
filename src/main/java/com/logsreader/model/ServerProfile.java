@@ -1,5 +1,7 @@
 package com.logsreader.model;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -18,6 +20,20 @@ public class ServerProfile {
     private boolean rememberCredentials = false;
     private String password = "";
     private String passphrase = "";
+    private boolean useSudo = false;
+
+    // Optional Bastion / Jump Host settings
+    private boolean useBastion = false;
+    private String bastionHost = "";
+    private int bastionPort = 22;
+    private String bastionUsername = "";
+    private AuthType bastionAuthType = AuthType.PASSWORD;
+    private String bastionPrivateKeyPath = "";
+    private String bastionPassword = "";
+    private String bastionPassphrase = "";
+
+    // Favorite log paths auto-opened on connect
+    private List<String> pinnedLogPaths = new ArrayList<>();
 
     public ServerProfile() {
         this.id = UUID.randomUUID().toString();
@@ -46,12 +62,24 @@ public class ServerProfile {
         copy.privateKeyPath = this.privateKeyPath;
         copy.defaultLogPath = this.defaultLogPath;
         copy.rememberCredentials = this.rememberCredentials;
+        copy.useSudo = this.useSudo;
+        copy.useBastion = this.useBastion;
+        copy.bastionHost = this.bastionHost;
+        copy.bastionPort = this.bastionPort;
+        copy.bastionUsername = this.bastionUsername;
+        copy.bastionAuthType = this.bastionAuthType;
+        copy.bastionPrivateKeyPath = this.bastionPrivateKeyPath;
+        copy.pinnedLogPaths = new ArrayList<>(this.getPinnedLogPaths());
         if (this.rememberCredentials) {
             copy.password = this.password;
             copy.passphrase = this.passphrase;
+            copy.bastionPassword = this.bastionPassword;
+            copy.bastionPassphrase = this.bastionPassphrase;
         } else {
             copy.password = "";
             copy.passphrase = "";
+            copy.bastionPassword = "";
+            copy.bastionPassphrase = "";
         }
         return copy;
     }
@@ -142,6 +170,89 @@ public class ServerProfile {
 
     public void setPassphrase(String passphrase) {
         this.passphrase = passphrase;
+    }
+
+    public boolean isUseSudo() {
+        return useSudo;
+    }
+
+    public void setUseSudo(boolean useSudo) {
+        this.useSudo = useSudo;
+    }
+
+    public boolean isUseBastion() {
+        return useBastion;
+    }
+
+    public void setUseBastion(boolean useBastion) {
+        this.useBastion = useBastion;
+    }
+
+    public String getBastionHost() {
+        return bastionHost == null ? "" : bastionHost;
+    }
+
+    public void setBastionHost(String bastionHost) {
+        this.bastionHost = bastionHost;
+    }
+
+    public int getBastionPort() {
+        return bastionPort <= 0 ? 22 : bastionPort;
+    }
+
+    public void setBastionPort(int bastionPort) {
+        this.bastionPort = bastionPort;
+    }
+
+    public String getBastionUsername() {
+        return bastionUsername == null ? "" : bastionUsername;
+    }
+
+    public void setBastionUsername(String bastionUsername) {
+        this.bastionUsername = bastionUsername;
+    }
+
+    public AuthType getBastionAuthType() {
+        return bastionAuthType == null ? AuthType.PASSWORD : bastionAuthType;
+    }
+
+    public void setBastionAuthType(AuthType bastionAuthType) {
+        this.bastionAuthType = bastionAuthType;
+    }
+
+    public String getBastionPrivateKeyPath() {
+        return bastionPrivateKeyPath == null ? "" : bastionPrivateKeyPath;
+    }
+
+    public void setBastionPrivateKeyPath(String bastionPrivateKeyPath) {
+        this.bastionPrivateKeyPath = bastionPrivateKeyPath;
+    }
+
+    public String getBastionPassword() {
+        return bastionPassword == null ? "" : bastionPassword;
+    }
+
+    public void setBastionPassword(String bastionPassword) {
+        this.bastionPassword = bastionPassword;
+    }
+
+    public String getBastionPassphrase() {
+        return bastionPassphrase == null ? "" : bastionPassphrase;
+    }
+
+    public void setBastionPassphrase(String bastionPassphrase) {
+        this.bastionPassphrase = bastionPassphrase;
+    }
+
+    public List<String> getPinnedLogPaths() {
+        if (pinnedLogPaths == null) {
+            pinnedLogPaths = new ArrayList<>();
+        }
+        return pinnedLogPaths;
+    }
+
+    public void setPinnedLogPaths(List<String> pinnedLogPaths) {
+        this.pinnedLogPaths = pinnedLogPaths == null ? new ArrayList<>() : new ArrayList<>(pinnedLogPaths);
     }
 
     @Override

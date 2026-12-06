@@ -6,7 +6,11 @@ package com.logsreader.model;
 public enum ServiceType {
     POSTGRESQL("PostgreSQL"),
     HTTPD("httpd / Apache"),
-    PHP("PHP / PHP-FPM");
+    PHP("PHP / PHP-FPM"),
+    NGINX("Nginx"),
+    MYSQL("MySQL / MariaDB"),
+    REDIS("Redis"),
+    DOCKER("Docker");
 
     private final String displayName;
 
