@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.0.1] - 2026-12-06
+
+### Changed
+- Added custom rounded-square app icon (`app-icon.png` / `app-icon.ico`) for the JavaFX window, `jpackage` executable, and Inno Setup installer.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added
