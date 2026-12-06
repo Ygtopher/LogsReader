@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to **Linux Logs Reader** are documented in this file.
+
+## [1.0.0] - 2026-12-06
+
+### Added
+- SSH/SFTP connectivity using Password or SSH Private Key (Ed25519, RSA, ECDSA) with optional passphrase.
+- Saved server connection profiles (`~/.logs-reader/profiles.json`) with optional credential persistence.
+- Remote SFTP directory/file browser with directory navigation and raw file download.
+- Live log tailing (`tail -n <N> -F`) with batched UI updates, Pause/Resume buffering, and Auto-scroll.
+- Automatic log level detection (`ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE`, `OTHER`) with color-coded rendering.
+- Real-time text/regex search filter, case-sensitivity toggle, level filter chips, and filtered log export.
+- Dark and Light UI themes with one-click switching.
+- Windows packaging via `jpackage` (`app-image` + portable ZIP) and Inno Setup 6 installer (`installer/LinuxLogsReader.iss`).
