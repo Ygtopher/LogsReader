@@ -2,6 +2,12 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.1.0] - 2026-12-06
+
+### Added
+- **Multi-Connection Support**: Open multiple simultaneous SSH/SFTP server connections in independent closable tabs (`ConnectionTab`).
+- **Multi-Log Tabs**: Open and tail multiple remote log files simultaneously within each server connection (`LogViewerTab`), each with independent filters, pause/resume, and export.
+
 ## [1.0.1] - 2026-12-06
 
 ### Changed
