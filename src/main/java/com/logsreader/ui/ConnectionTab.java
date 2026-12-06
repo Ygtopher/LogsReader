@@ -1,7 +1,9 @@
 package com.logsreader.ui;
 
+import com.logsreader.model.DetectedService;
 import com.logsreader.model.RemoteFileItem;
 import com.logsreader.model.ServerProfile;
+import com.logsreader.service.ServiceLogScanner;
 import com.logsreader.service.SshService;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -39,11 +41,14 @@ public class ConnectionTab extends Tab {
     private final ServerProfile profile;
     private final ExecutorService executor;
     private final SshService sshService = new SshService();
+    private final ServiceLogScanner serviceScanner = new ServiceLogScanner();
     private final ObservableList<RemoteFileItem> remoteFiles = FXCollections.observableArrayList();
 
     private String currentRemoteDir;
     private Label statusBadge;
     private Button reconnectBtn;
+    private Button scanServicesBtn;
+    private HBox servicesBar;
     private TextField pathField;
     private ListView<RemoteFileItem> fileListView;
     private TabPane logsTabPane;
@@ -108,9 +113,21 @@ public class ConnectionTab extends Tab {
         Button refreshBtn = new Button("Refresh");
         refreshBtn.setOnAction(e -> navigateToDirectory(currentRemoteDir));
 
-        HBox topBar = new HBox(8, statusBadge, reconnectBtn, new Label("Path:"), pathField, upBtn, goBtn, refreshBtn);
+        scanServicesBtn = new Button("Scan Services");
+        scanServicesBtn.setDisable(true);
+        scanServicesBtn.setTooltip(new Tooltip("Detect PostgreSQL, httpd/Apache, and PHP versions & log directories"));
+        scanServicesBtn.setOnAction(e -> scanServicesAsync());
+
+        HBox topBar = new HBox(8, statusBadge, reconnectBtn, new Label("Path:"), pathField, upBtn, goBtn, refreshBtn, scanServicesBtn);
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.getStyleClass().add("toolbar-bar");
+
+        servicesBar = new HBox(8, new Label("Services: (connect to scan PostgreSQL, httpd, PHP)"));
+        servicesBar.setAlignment(Pos.CENTER_LEFT);
+        servicesBar.getStyleClass().add("toolbar-bar");
+        servicesBar.setPadding(new Insets(4, 12, 6, 12));
+
+        VBox headerBox = new VBox(topBar, servicesBar);
 
         Label filesHeader = new Label("REMOTE FILES (SFTP)");
         filesHeader.getStyleClass().add("section-header");
@@ -169,7 +186,7 @@ public class ConnectionTab extends Tab {
         statusBar.getStyleClass().add("status-bar");
 
         BorderPane container = new BorderPane();
-        container.setTop(topBar);
+        container.setTop(headerBox);
         container.setCenter(splitPane);
         container.setBottom(statusBar);
         return container;
@@ -191,7 +208,9 @@ public class ConnectionTab extends Tab {
                     reconnectBtn.setText("Disconnect");
                     reconnectBtn.getStyleClass().setAll("button", "danger-button");
                     reconnectBtn.setDisable(false);
+                    scanServicesBtn.setDisable(false);
                     messageLabel.setText("Connected. Listed " + items.size() + " items in " + currentRemoteDir);
+                    scanServicesAsync();
                 });
             } catch (Exception ex) {
                 Platform.runLater(() -> {
@@ -212,7 +231,59 @@ public class ConnectionTab extends Tab {
         setBadge("Disconnected", "status-badge-disconnected");
         reconnectBtn.setText("Reconnect");
         reconnectBtn.getStyleClass().setAll("button", "primary-button");
+        scanServicesBtn.setDisable(true);
+        servicesBar.getChildren().setAll(new Label("Services: (disconnected)"));
         messageLabel.setText("Disconnected.");
+    }
+
+    private void scanServicesAsync() {
+        if (!sshService.isConnected()) {
+            return;
+        }
+        scanServicesBtn.setDisable(true);
+        servicesBar.getChildren().setAll(new Label("Scanning PostgreSQL, httpd, PHP versions and log paths..."));
+
+        executor.submit(() -> {
+            try {
+                List<DetectedService> detected = serviceScanner.scan(sshService);
+                Platform.runLater(() -> {
+                    scanServicesBtn.setDisable(false);
+                    renderDetectedServices(detected);
+                });
+            } catch (Exception ex) {
+                Platform.runLater(() -> {
+                    scanServicesBtn.setDisable(false);
+                    servicesBar.getChildren().setAll(new Label("Service scan failed: " + ex.getMessage()));
+                });
+            }
+        });
+    }
+
+    private void renderDetectedServices(List<DetectedService> detected) {
+        servicesBar.getChildren().clear();
+        servicesBar.getChildren().add(new Label("Detected Logs:"));
+        for (DetectedService svc : detected) {
+            Button chip = new Button(svc.summaryLabel());
+            boolean hasDir = svc.logDirectory() != null && !svc.logDirectory().isBlank();
+            chip.setDisable(!hasDir);
+            if (hasDir) {
+                String filesHint = svc.logFiles().isEmpty()
+                        ? "No log files listed yet"
+                        : "Files: " + String.join(", ", svc.logFiles());
+                chip.setTooltip(new Tooltip("Click to open " + svc.logDirectory() + "\n" + filesHint));
+                chip.setOnAction(e -> openServiceLogs(svc));
+            } else {
+                chip.setTooltip(new Tooltip("Service or log directory not found on this server"));
+            }
+            servicesBar.getChildren().add(chip);
+        }
+    }
+
+    private void openServiceLogs(DetectedService svc) {
+        navigateToDirectory(svc.logDirectory());
+        if ("/var/log".equals(svc.logDirectory()) && svc.logFiles().size() == 1) {
+            openLogInTab(svc.logDirectory() + "/" + svc.logFiles().get(0));
+        }
     }
 
     private void navigateToDirectory(String targetDir) {

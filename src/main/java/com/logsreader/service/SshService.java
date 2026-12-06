@@ -144,6 +144,29 @@ public class SshService implements AutoCloseable {
     }
 
     /**
+     * Executes a single remote shell command and returns its standard output.
+     */
+    public String executeCommand(String command) throws JSchException, IOException {
+        Session activeSession = requireConnectedSession();
+        ChannelExec channel = (ChannelExec) activeSession.openChannel("exec");
+        channel.setCommand(command);
+        channel.setInputStream(null);
+
+        InputStream stdout = channel.getInputStream();
+        channel.connect(CONNECT_TIMEOUT_MS);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stdout, StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line).append('\n');
+            }
+            return sb.toString();
+        } finally {
+            channel.disconnect();
+        }
+    }
+
+    /**
      * Starts streaming a remote log file using {@code tail -n <initialLines> -F}.
      */
     public TailHandle startTail(
