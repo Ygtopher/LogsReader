@@ -2,7 +2,9 @@ package com.logsreader.ui;
 
 import com.logsreader.model.AuthType;
 import com.logsreader.model.ServerProfile;
+import com.logsreader.service.AppVersion;
 import com.logsreader.service.ProfileStore;
+import com.logsreader.service.UpdateService;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
@@ -45,6 +47,7 @@ public class MainView {
 
     private final BorderPane root = new BorderPane();
     private final ProfileStore profileStore = new ProfileStore();
+    private final UpdateService updateService = new UpdateService();
     private final ExecutorService executor = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "logs-reader-worker");
         t.setDaemon(true);
@@ -57,11 +60,13 @@ public class MainView {
     private ListView<ServerProfile> profileListView;
     private TabPane connectionsTabPane;
     private Label emptyConnectionsLabel;
+    private Button checkUpdateBtn;
     private Button themeToggleBtn;
 
     public MainView() {
         buildUi();
         loadProfiles();
+        checkForUpdatesInBackground(false);
     }
 
     public Parent getRoot() {
@@ -95,7 +100,7 @@ public class MainView {
     }
 
     private HBox buildTopToolbar() {
-        Label appTitle = new Label("Linux Logs Reader");
+        Label appTitle = new Label("Linux Logs Reader v" + AppVersion.getCurrentVersion());
         appTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
 
         Button connectNewBtn = new Button("Connect (New Tab)");
@@ -105,10 +110,13 @@ public class MainView {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
+        checkUpdateBtn = new Button("Check Updates");
+        checkUpdateBtn.setOnAction(e -> checkForUpdatesInBackground(true));
+
         themeToggleBtn = new Button("Light Mode");
         themeToggleBtn.setOnAction(e -> toggleTheme());
 
-        HBox toolbar = new HBox(10, appTitle, connectNewBtn, spacer, themeToggleBtn);
+        HBox toolbar = new HBox(10, appTitle, connectNewBtn, spacer, checkUpdateBtn, themeToggleBtn);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("toolbar-bar");
         return toolbar;
@@ -274,6 +282,82 @@ public class MainView {
 
         dialog.setResultConverter(btn -> btn == ButtonType.OK ? pf.getText() : null);
         return dialog.showAndWait();
+    }
+
+    private void checkForUpdatesInBackground(boolean userInitiated) {
+        if (userInitiated) {
+            checkUpdateBtn.setDisable(true);
+            checkUpdateBtn.setText("Checking...");
+        }
+        executor.submit(() -> {
+            try {
+                Optional<UpdateService.ReleaseInfo> maybeUpdate = updateService.checkForUpdate(AppVersion.getCurrentVersion());
+                Platform.runLater(() -> {
+                    checkUpdateBtn.setDisable(false);
+                    if (maybeUpdate.isPresent()) {
+                        UpdateService.ReleaseInfo release = maybeUpdate.get();
+                        checkUpdateBtn.setText("Update to v" + release.version());
+                        checkUpdateBtn.getStyleClass().setAll("button", "primary-button");
+                        if (userInitiated) {
+                            promptAndApplyUpdate(release);
+                        }
+                    } else {
+                        checkUpdateBtn.setText("Check Updates");
+                        if (userInitiated) {
+                            Alert upToDate = new Alert(Alert.AlertType.INFORMATION,
+                                    "You are running the latest version (v" + AppVersion.getCurrentVersion() + ").",
+                                    ButtonType.OK);
+                            upToDate.initOwner(getWindow());
+                            upToDate.setTitle("Up to Date");
+                            upToDate.setHeaderText("No Updates Available");
+                            upToDate.showAndWait();
+                        }
+                    }
+                });
+            } catch (Exception ex) {
+                Platform.runLater(() -> {
+                    checkUpdateBtn.setDisable(false);
+                    checkUpdateBtn.setText("Check Updates");
+                    if (userInitiated) {
+                        showError("Update Check Failed", ex.getMessage());
+                    }
+                });
+            }
+        });
+    }
+
+    private void promptAndApplyUpdate(UpdateService.ReleaseInfo release) {
+        ButtonType updateNowBtn = new ButtonType("Update Now");
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
+                "A new version v" + release.version() + " is available (current: v" + AppVersion.getCurrentVersion() + ").\n\n"
+                        + (release.releaseNotes().isBlank() ? "" : release.releaseNotes() + "\n\n")
+                        + "The app will download the update, install it silently, and restart automatically.",
+                updateNowBtn, ButtonType.CANCEL);
+        alert.initOwner(getWindow());
+        alert.setTitle("Update Available");
+        alert.setHeaderText("Update to v" + release.version());
+
+        alert.showAndWait().ifPresent(choice -> {
+            if (choice != updateNowBtn) {
+                return;
+            }
+            checkUpdateBtn.setDisable(true);
+            checkUpdateBtn.setText("Updating...");
+            executor.submit(() -> {
+                try {
+                    updateService.downloadAndApplyUpdate(release, () -> Platform.runLater(() -> {
+                        shutdown();
+                        Platform.exit();
+                    }));
+                } catch (Exception ex) {
+                    Platform.runLater(() -> {
+                        checkUpdateBtn.setDisable(false);
+                        checkUpdateBtn.setText("Update to v" + release.version());
+                        showError("Update Failed", ex.getMessage());
+                    });
+                }
+            });
+        });
     }
 
     private void toggleTheme() {
