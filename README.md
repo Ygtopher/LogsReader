@@ -14,7 +14,7 @@ Created by **Nsengiyumva christophe**.
 - **Compressed `.gz` Archives, Time-Range Filter & Stack Trace Grouping**: Open `.gz` logs directly via `gzip -dc`, filter by `Last 15m` / `Last 1h` / `Today`, and keep multi-line stack traces grouped with their parent error.
 - **Pinned Favorites, Split View & Error Badges**: Pin favorite logs to auto-open on connect, view two log panes side-by-side, and monitor `ERR | WARN | INFO` counters with unread error badges on background tabs.
 - **SSH & SFTP Connectivity**: Connect using password authentication or SSH private keys (Ed25519, RSA, ECDSA) with optional passphrase.
-- **Saved Server Profiles**: Store server connection profiles locally in `~/.logs-reader/profiles.json` (passwords/passphrases are omitted unless "Remember password/passphrase locally" is checked).
+- **Saved Server Profiles & Quick Navigation**: Store server profiles locally in `~/.logs-reader/profiles.json` with collapsible environment groups (`PROD`, `STAGING`, `DEV` badges), real-time search, starred favorites, recent-connection sorting, and a `Ctrl+K` keyboard quick-switcher.
 - **Remote File Browser (SFTP)**: Navigate remote directories (e.g., `/var/log`), inspect file sizes/permissions, open log tabs, or download raw files.
 - **Live Log Tailing (`tail -F`)**: Stream real-time log updates with configurable initial line count, pause/resume buffering, reload, and auto-scroll.
 - **Log Level Highlighting & Filtering**: Automatic detection and color-coding for `ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE`, and `OTHER` lines, plus text/regex search, case-sensitivity toggle, and level filter chips.
@@ -49,7 +49,7 @@ mvn test
 
 ### Build Windows Self-Contained App & Installer
 ```powershell
-.\scripts\package-windows.ps1 -Version "1.4.0"
+.\scripts\package-windows.ps1 -Version "1.5.0"
 ```
 
 ## Versioning & Releases
