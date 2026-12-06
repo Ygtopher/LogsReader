@@ -2,6 +2,14 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.3.0] - 2026-12-06
+
+### Added
+- **Service Version & Log Scanner**: Automatically detects installed versions and log directories for PostgreSQL, httpd/Apache, and PHP/PHP-FPM upon connecting (and via the Scan Services button), with one-click navigation to each service's logs.
+
+### Fixed
+- Silent self-updater now runs via `wscript.exe` without opening or flashing a CMD window during update and relaunch.
+
 ## [1.2.2] - 2026-12-06
 
 ### Changed
