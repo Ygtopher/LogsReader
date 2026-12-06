@@ -2,6 +2,18 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.4.0] - 2026-12-06
+
+### Added
+- **systemd / journalctl Viewer**: List running systemd service units and stream `journalctl -u <unit> -f` directly in a log tab.
+- **Compressed `.gz` Log Support**: Open rotated `.gz` log archives directly via `gzip -dc`.
+- **sudo Mode**: Optional `sudo -n` support per server profile for reading restricted logs.
+- **Time-Range Filter & Stack Trace Grouping**: Filter logs by `All Time`, `Last 15m`, `Last 1h`, or `Today`, and keep multi-line stack traces attached to their parent error line.
+- **Live Severity Counters & Unread Error Badges**: Per-tab `ERR | WARN | INFO` counters and `[N ERR]` badges on inactive tabs.
+- **SSH Jump Host (Bastion)**: Optional bastion/jump host configuration with local port forwarding in server profiles.
+- **Pinned Favorite Logs & Side-by-Side Split View**: Pin favorite logs to auto-open on connect and view two log panes side-by-side.
+- **Expanded Service Scanners**: Added Nginx, MySQL/MariaDB, Redis, and Docker container log detection alongside PostgreSQL, httpd, and PHP.
+
 ## [1.3.0] - 2026-12-06
 
 ### Added
