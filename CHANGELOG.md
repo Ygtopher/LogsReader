@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.2.1] - 2026-12-06
+
+### Changed
+- Added `"Created by Nsengiyumva christophe"` attribution to the application header toolbar.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added
