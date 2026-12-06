@@ -1,30 +1,53 @@
 # Linux Logs Reader (JavaFX)
 
-A desktop JavaFX 21 application for browsing, tailing, filtering, and exporting logs from remote Linux servers over SSH and SFTP.
+A desktop JavaFX 21 application for browsing, scanning, tailing, filtering, and exporting logs from remote Linux servers over SSH and SFTP.
+
+Created by **Nsengiyumva christophe**.
 
 ## Features
 
-- **SSH & SFTP Connectivity**: Connect using either password authentication or SSH private keys (Ed25519, RSA, ECDSA) with optional passphrase.
-- **Saved Server Profiles**: Store server connection profiles locally in `~/.logs-reader/profiles.json` (credentials are omitted unless "Remember password/passphrase" is checked).
-- **Remote File Browser (SFTP)**: Navigate remote directories (e.g. `/var/log`), inspect file sizes/permissions, and double-click to tail or download files.
-- **Live Log Tailing (`tail -F`)**: Stream real-time log updates with configurable initial line count, pause/resume buffering, and auto-scroll.
-- **Log Level Highlighting & Filtering**: Automatic detection and color-coding for `ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE`, and `OTHER` lines, plus text and regex search (with case-sensitivity toggle).
+- **Multiple Simultaneous Connections**: Connect to multiple Linux servers at the same time in independent closable connection tabs.
+- **Multiple Log Tabs per Connection**: Open and tail multiple remote log files simultaneously within each server connection, each with independent filters and controls.
+- **Service Version & Log Scanner**: Automatically detects installed versions and log directories for **PostgreSQL**, **httpd / Apache**, and **PHP / PHP-FPM** upon connecting (or via **Scan Services**), with one-click navigation to each service's logs.
+- **SSH & SFTP Connectivity**: Connect using password authentication or SSH private keys (Ed25519, RSA, ECDSA) with optional passphrase.
+- **Saved Server Profiles**: Store server connection profiles locally in `~/.logs-reader/profiles.json` (passwords/passphrases are omitted unless "Remember password/passphrase locally" is checked).
+- **Remote File Browser (SFTP)**: Navigate remote directories (e.g., `/var/log`), inspect file sizes/permissions, open log tabs, or download raw files.
+- **Live Log Tailing (`tail -F`)**: Stream real-time log updates with configurable initial line count, pause/resume buffering, reload, and auto-scroll.
+- **Log Level Highlighting & Filtering**: Automatic detection and color-coding for `ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE`, and `OTHER` lines, plus text/regex search, case-sensitivity toggle, and level filter chips.
 - **Export & Download**: Export currently filtered log lines or download raw log files locally.
-- **Dark & Light Themes**: Developer-friendly dark theme by default with one-click Light Mode toggle.
+- **In-App Silent Auto-Updater**: Checks GitHub Releases on startup and via **Check Updates**; downloads and applies updates silently without opening a CMD window and relaunches automatically.
+- **Dark & Light Themes**: Developer-friendly dark theme by default with a one-click Light Mode toggle.
 
-## Requirements
+## Installation (Windows)
 
+Download the latest `LinuxLogsReader-Setup-<version>.exe` (or portable `LinuxLogsReader-<version>-win-x64.zip`) from the [GitHub Releases](https://github.com/Ygtopher/LogsReader/releases) page. No separate Java or JavaFX installation is required.
+
+## Development & Running from Source
+
+### Requirements
 - **Java 21+**
 - **Maven 3.9+**
+- **Inno Setup 6** (optional, for compiling the Windows `.exe` setup locally)
 
-## Running the Application
-
+### Run Locally
 ```bash
 mvn javafx:run
 ```
+Or on Windows after compiling:
+```powershell
+.\run.bat
+```
 
-## Running Tests
-
+### Run Unit Tests
 ```bash
 mvn test
 ```
+
+### Build Windows Self-Contained App & Installer
+```powershell
+.\scripts\package-windows.ps1 -Version "1.3.0"
+```
+
+## Versioning & Releases
+
+See [VERSIONING.md](VERSIONING.md) for the Semantic Versioning strategy and [CHANGELOG.md](CHANGELOG.md) for release notes.
