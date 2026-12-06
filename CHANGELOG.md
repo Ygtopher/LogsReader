@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.2.0] - 2026-12-06
+
+### Added
+- **In-App Auto-Updater**: Checks GitHub Releases on startup and via the **Check Updates** toolbar button, downloads the latest release, applies it silently in the background, and relaunches the app automatically without manual installer clicks.
+
 ## [1.1.0] - 2026-12-06
 
 ### Added
