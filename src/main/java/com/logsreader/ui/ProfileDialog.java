@@ -43,6 +43,16 @@ public class ProfileDialog extends Dialog<ServerProfile> {
         TextField nameField = new TextField(existing != null ? nullToEmpty(existing.getName()) : "");
         nameField.setPromptText("e.g. Production API");
 
+        ComboBox<String> groupBox = new ComboBox<>();
+        groupBox.setEditable(true);
+        groupBox.getItems().addAll("Production", "Staging", "Development", "Databases");
+        groupBox.getEditor().setText(existing != null ? existing.getGroup() : "");
+        groupBox.setPromptText("Optional group (e.g. Production, Staging)");
+        groupBox.setMaxWidth(Double.MAX_VALUE);
+
+        CheckBox favoriteCheck = new CheckBox("Star / Favorite (pin to top)");
+        favoriteCheck.setSelected(existing != null && existing.isFavorite());
+
         TextField hostField = new TextField(existing != null ? nullToEmpty(existing.getHost()) : "");
         hostField.setPromptText("192.168.1.50 or server.example.com");
 
@@ -93,6 +103,8 @@ public class ProfileDialog extends Dialog<ServerProfile> {
         int row = 0;
         grid.add(new Label("Profile Name:"), 0, row);
         grid.add(nameField, 1, row++);
+        grid.add(new Label("Group / Env:"), 0, row);
+        grid.add(groupBox, 1, row++);
         grid.add(new Label("Host / IP:"), 0, row);
         grid.add(hostField, 1, row++);
         grid.add(new Label("Port:"), 0, row);
@@ -110,6 +122,7 @@ public class ProfileDialog extends Dialog<ServerProfile> {
         grid.add(new Label("Default Log Dir:"), 0, row);
         grid.add(defaultDirField, 1, row++);
         grid.add(useSudoCheck, 1, row++);
+        grid.add(favoriteCheck, 1, row++);
         grid.add(rememberCheck, 1, row);
 
         GridPane.setHgrow(nameField, Priority.ALWAYS);
@@ -193,6 +206,8 @@ public class ProfileDialog extends Dialog<ServerProfile> {
             }
             ServerProfile profile = existing != null ? existing : new ServerProfile();
             profile.setName(nameField.getText().trim());
+            profile.setGroup(groupBox.getEditor().getText().trim());
+            profile.setFavorite(favoriteCheck.isSelected());
             profile.setHost(hostField.getText().trim());
             profile.setPort(parsePort(portField.getText().trim()));
             profile.setUsername(usernameField.getText().trim());

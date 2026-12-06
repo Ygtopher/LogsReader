@@ -3,6 +3,7 @@ package com.logsreader.ui;
 import com.logsreader.model.AuthType;
 import com.logsreader.model.ServerProfile;
 import com.logsreader.service.AppVersion;
+import com.logsreader.service.ProfileSearchHelper;
 import com.logsreader.service.ProfileStore;
 import com.logsreader.service.UpdateService;
 import javafx.application.Platform;
@@ -17,13 +18,22 @@ import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.Tooltip;
+import javafx.scene.control.TreeCell;
+import javafx.scene.control.TreeItem;
+import javafx.scene.control.TreeView;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -33,13 +43,17 @@ import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Top-level JavaFX view managing saved server profiles and multiple simultaneous {@link ConnectionTab}s.
+ * Top-level JavaFX view managing saved server profiles (grouped, searchable, starred, Ctrl+K)
+ * and multiple simultaneous {@link ConnectionTab}s.
  */
 public class MainView {
     private static final String DARK_CSS = "/styles/dark-theme.css";
@@ -57,7 +71,10 @@ public class MainView {
     private final ObservableList<ServerProfile> profiles = FXCollections.observableArrayList();
     private boolean darkTheme = true;
 
-    private ListView<ServerProfile> profileListView;
+    private TextField profileSearchField;
+    private ComboBox<String> groupFilterBox;
+    private ToggleButton favoritesOnlyBtn;
+    private TreeView<Object> profileTreeView;
     private TabPane connectionsTabPane;
     private Label emptyConnectionsLabel;
     private Button checkUpdateBtn;
@@ -80,6 +97,10 @@ public class MainView {
         if (resource != null) {
             scene.getStylesheets().add(resource.toExternalForm());
         }
+        scene.getAccelerators().put(
+                new KeyCodeCombination(KeyCode.K, KeyCombination.CONTROL_DOWN),
+                this::openQuickSwitcher
+        );
     }
 
     public void shutdown() {
@@ -105,7 +126,10 @@ public class MainView {
 
         Button connectNewBtn = new Button("Connect (New Tab)");
         connectNewBtn.getStyleClass().add("primary-button");
-        connectNewBtn.setOnAction(e -> openNewConnectionTab());
+        connectNewBtn.setOnAction(e -> openSelectedProfileInNewTab());
+
+        Button quickSwitchBtn = new Button("Quick Switch (Ctrl+K)");
+        quickSwitchBtn.setOnAction(e -> openQuickSwitcher());
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -116,7 +140,7 @@ public class MainView {
         themeToggleBtn = new Button("Light Mode");
         themeToggleBtn.setOnAction(e -> toggleTheme());
 
-        HBox toolbar = new HBox(10, appTitle, connectNewBtn, spacer, checkUpdateBtn, themeToggleBtn);
+        HBox toolbar = new HBox(10, appTitle, connectNewBtn, quickSwitchBtn, spacer, checkUpdateBtn, themeToggleBtn);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("toolbar-bar");
         return toolbar;
@@ -128,7 +152,7 @@ public class MainView {
         connectionsTabPane = new TabPane();
         connectionsTabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
 
-        emptyConnectionsLabel = new Label("No active connections.\nSelect or create a Server Profile on the left and double-click to connect.\nYou can open multiple servers at the same time.");
+        emptyConnectionsLabel = new Label("No active connections.\nSelect or create a Server Profile on the left and double-click to connect.\nPress Ctrl+K anytime to quick-switch servers.");
         emptyConnectionsLabel.setStyle("-fx-text-fill: #8b949e; -fx-text-alignment: center;");
         connectionsTabPane.getTabs().addListener((ListChangeListener<Tab>) c ->
                 emptyConnectionsLabel.setVisible(connectionsTabPane.getTabs().isEmpty()));
@@ -137,7 +161,7 @@ public class MainView {
 
         SplitPane splitPane = new SplitPane(sidebar, connectionsArea);
         splitPane.setOrientation(Orientation.HORIZONTAL);
-        splitPane.setDividerPositions(0.22);
+        splitPane.setDividerPositions(0.24);
         return splitPane;
     }
 
@@ -145,13 +169,41 @@ public class MainView {
         Label profilesHeader = new Label("SERVER PROFILES");
         profilesHeader.getStyleClass().add("section-header");
 
-        profileListView = new ListView<>(profiles);
-        profileListView.setOnMouseClicked(e -> {
-            if (e.getClickCount() == 2 && profileListView.getSelectionModel().getSelectedItem() != null) {
-                openNewConnectionTab();
+        profileSearchField = new TextField();
+        profileSearchField.setPromptText("Search name, host, user...");
+        profileSearchField.textProperty().addListener((obs, o, n) -> rebuildProfileTree());
+
+        groupFilterBox = new ComboBox<>();
+        groupFilterBox.getItems().add(ProfileSearchHelper.ALL_GROUPS);
+        groupFilterBox.setValue(ProfileSearchHelper.ALL_GROUPS);
+        groupFilterBox.setMaxWidth(Double.MAX_VALUE);
+        groupFilterBox.setOnAction(e -> rebuildProfileTree());
+        HBox.setHgrow(groupFilterBox, Priority.ALWAYS);
+
+        favoritesOnlyBtn = new ToggleButton("Starred");
+        favoritesOnlyBtn.setTooltip(new Tooltip("Show starred favorites only"));
+        favoritesOnlyBtn.setOnAction(e -> rebuildProfileTree());
+
+        HBox filterRow = new HBox(6, groupFilterBox, favoritesOnlyBtn);
+        filterRow.setAlignment(Pos.CENTER_LEFT);
+
+        VBox searchBox = new VBox(6, profileSearchField, filterRow);
+        searchBox.setPadding(new Insets(0, 8, 6, 8));
+
+        profileTreeView = new TreeView<>();
+        profileTreeView.setShowRoot(false);
+        profileTreeView.setCellFactory(tv -> new ProfileTreeCell());
+        profileTreeView.setOnMouseClicked(e -> {
+            if (e.getClickCount() == 2 && getSelectedProfile() != null) {
+                openSelectedProfileInNewTab();
             }
         });
-        VBox.setVgrow(profileListView, Priority.ALWAYS);
+        profileTreeView.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.ENTER && getSelectedProfile() != null) {
+                openSelectedProfileInNewTab();
+            }
+        });
+        VBox.setVgrow(profileTreeView, Priority.ALWAYS);
 
         Button addProfileBtn = new Button("+ New");
         addProfileBtn.setOnAction(e -> addProfile());
@@ -159,13 +211,17 @@ public class MainView {
         Button editProfileBtn = new Button("Edit");
         editProfileBtn.setOnAction(e -> editSelectedProfile());
 
+        Button starBtn = new Button("Star");
+        starBtn.setTooltip(new Tooltip("Toggle favorite / pin to top"));
+        starBtn.setOnAction(e -> toggleFavoriteSelected());
+
         Button deleteProfileBtn = new Button("Delete");
         deleteProfileBtn.setOnAction(e -> deleteSelectedProfile());
 
-        HBox profileActions = new HBox(6, addProfileBtn, editProfileBtn, deleteProfileBtn);
+        HBox profileActions = new HBox(6, addProfileBtn, editProfileBtn, starBtn, deleteProfileBtn);
         profileActions.setPadding(new Insets(6, 8, 8, 8));
 
-        VBox sidebar = new VBox(profilesHeader, profileListView, profileActions);
+        VBox sidebar = new VBox(profilesHeader, searchBox, profileTreeView, profileActions);
         sidebar.getStyleClass().add("sidebar-pane");
         return sidebar;
     }
@@ -173,6 +229,8 @@ public class MainView {
     private void loadProfiles() {
         try {
             profiles.setAll(profileStore.load());
+            refreshGroupFilterChoices();
+            rebuildProfileTree();
         } catch (IOException ex) {
             showError("Load Profiles Error", ex.getMessage());
         }
@@ -186,29 +244,101 @@ public class MainView {
         }
     }
 
+    private void refreshGroupFilterChoices() {
+        String current = groupFilterBox.getValue();
+        List<String> groups = ProfileSearchHelper.distinctGroups(profiles);
+        groupFilterBox.getItems().setAll(ProfileSearchHelper.ALL_GROUPS);
+        groupFilterBox.getItems().addAll(groups);
+        if (current != null && groupFilterBox.getItems().contains(current)) {
+            groupFilterBox.setValue(current);
+        } else {
+            groupFilterBox.setValue(ProfileSearchHelper.ALL_GROUPS);
+        }
+    }
+
+    private void rebuildProfileTree() {
+        String query = profileSearchField.getText();
+        String groupFilter = groupFilterBox.getValue();
+        boolean favOnly = favoritesOnlyBtn.isSelected();
+
+        List<ServerProfile> matching = profiles.stream()
+                .filter(p -> ProfileSearchHelper.matches(p, query, groupFilter, favOnly))
+                .sorted(ProfileSearchHelper.PROFILE_COMPARATOR)
+                .toList();
+
+        TreeItem<Object> rootItem = new TreeItem<>("ROOT");
+
+        List<ServerProfile> favorites = matching.stream().filter(ServerProfile::isFavorite).toList();
+        if (!favorites.isEmpty()) {
+            TreeItem<Object> favGroup = new TreeItem<>("Favorites (" + favorites.size() + ")");
+            favGroup.setExpanded(true);
+            for (ServerProfile p : favorites) {
+                favGroup.getChildren().add(new TreeItem<>(p));
+            }
+            rootItem.getChildren().add(favGroup);
+        }
+
+        Map<String, List<ServerProfile>> grouped = new LinkedHashMap<>();
+        for (ServerProfile p : matching) {
+            String grp = ProfileSearchHelper.effectiveGroupName(p);
+            grouped.computeIfAbsent(grp, k -> new java.util.ArrayList<>()).add(p);
+        }
+
+        for (Map.Entry<String, List<ServerProfile>> entry : grouped.entrySet()) {
+            TreeItem<Object> groupNode = new TreeItem<>(entry.getKey() + " (" + entry.getValue().size() + ")");
+            groupNode.setExpanded(true);
+            for (ServerProfile p : entry.getValue()) {
+                groupNode.getChildren().add(new TreeItem<>(p));
+            }
+            rootItem.getChildren().add(groupNode);
+        }
+
+        profileTreeView.setRoot(rootItem);
+    }
+
+    private ServerProfile getSelectedProfile() {
+        TreeItem<Object> item = profileTreeView.getSelectionModel().getSelectedItem();
+        if (item != null && item.getValue() instanceof ServerProfile profile) {
+            return profile;
+        }
+        return null;
+    }
+
     private void addProfile() {
         ProfileDialog dialog = new ProfileDialog(getWindow(), null);
         dialog.showAndWait().ifPresent(profile -> {
             profiles.add(profile);
-            profileListView.getSelectionModel().select(profile);
+            refreshGroupFilterChoices();
+            rebuildProfileTree();
             saveProfiles();
         });
     }
 
     private void editSelectedProfile() {
-        ServerProfile selected = profileListView.getSelectionModel().getSelectedItem();
+        ServerProfile selected = getSelectedProfile();
         if (selected == null) {
             return;
         }
         ProfileDialog dialog = new ProfileDialog(getWindow(), selected);
         dialog.showAndWait().ifPresent(updated -> {
-            profileListView.refresh();
+            refreshGroupFilterChoices();
+            rebuildProfileTree();
             saveProfiles();
         });
     }
 
+    private void toggleFavoriteSelected() {
+        ServerProfile selected = getSelectedProfile();
+        if (selected == null) {
+            return;
+        }
+        selected.setFavorite(!selected.isFavorite());
+        rebuildProfileTree();
+        saveProfiles();
+    }
+
     private void deleteSelectedProfile() {
-        ServerProfile selected = profileListView.getSelectionModel().getSelectedItem();
+        ServerProfile selected = getSelectedProfile();
         if (selected == null) {
             return;
         }
@@ -218,21 +348,40 @@ public class MainView {
         confirm.showAndWait().ifPresent(btn -> {
             if (btn == ButtonType.YES) {
                 profiles.remove(selected);
+                refreshGroupFilterChoices();
+                rebuildProfileTree();
                 saveProfiles();
             }
         });
     }
 
-    private void openNewConnectionTab() {
-        ServerProfile selected = profileListView.getSelectionModel().getSelectedItem();
+    private void openQuickSwitcher() {
+        if (profiles.isEmpty()) {
+            showError("No Profiles", "Create a server profile first.");
+            return;
+        }
+        QuickSwitcherDialog dialog = new QuickSwitcherDialog(getWindow(), profiles);
+        dialog.showAndWait().ifPresent(this::openProfileInNewTab);
+    }
+
+    private void openSelectedProfileInNewTab() {
+        ServerProfile selected = getSelectedProfile();
         if (selected == null) {
             showError("No Profile Selected", "Create or select a server profile first.");
             return;
         }
+        openProfileInNewTab(selected);
+    }
+
+    private void openProfileInNewTab(ServerProfile selected) {
         ServerProfile sessionProfile = copyProfileForSession(selected);
         if (!promptMissingSecretIfNeeded(sessionProfile)) {
             return;
         }
+        selected.setLastConnectedEpochMillis(System.currentTimeMillis());
+        rebuildProfileTree();
+        saveProfiles();
+
         ConnectionTab tab = new ConnectionTab(sessionProfile, executor, updated -> {
             selected.setPinnedLogPaths(updated.getPinnedLogPaths());
             saveProfiles();
@@ -263,6 +412,9 @@ public class MainView {
         copy.setBastionPrivateKeyPath(source.getBastionPrivateKeyPath());
         copy.setBastionPassword(source.getBastionPassword());
         copy.setBastionPassphrase(source.getBastionPassphrase());
+        copy.setGroup(source.getGroup());
+        copy.setFavorite(source.isFavorite());
+        copy.setLastConnectedEpochMillis(source.getLastConnectedEpochMillis());
         copy.setPinnedLogPaths(source.getPinnedLogPaths());
         return copy;
     }
@@ -401,5 +553,56 @@ public class MainView {
 
     private Window getWindow() {
         return root.getScene() != null ? root.getScene().getWindow() : null;
+    }
+
+    private static final class ProfileTreeCell extends TreeCell<Object> {
+        @Override
+        protected void updateItem(Object item, boolean empty) {
+            super.updateItem(item, empty);
+            if (empty || item == null) {
+                setGraphic(null);
+                setText(null);
+            } else if (item instanceof String groupLabel) {
+                Label lbl = new Label(groupLabel);
+                lbl.setStyle("-fx-font-weight: bold; -fx-opacity: 0.85;");
+                setGraphic(lbl);
+                setText(null);
+            } else if (item instanceof ServerProfile profile) {
+                String star = profile.isFavorite() ? "* " : "";
+                Label nameLbl = new Label(star + profile);
+                Region spacer = new Region();
+                HBox.setHgrow(spacer, Priority.ALWAYS);
+
+                HBox row = new HBox(6, nameLbl, spacer);
+                row.setAlignment(Pos.CENTER_LEFT);
+
+                String grp = profile.getGroup();
+                if (!grp.isEmpty()) {
+                    Label badge = new Label(grp.toUpperCase(Locale.ROOT));
+                    badge.setStyle(badgeStyle(grp));
+                    row.getChildren().add(badge);
+                }
+                setGraphic(row);
+                setText(null);
+            }
+        }
+
+        private static String badgeStyle(String group) {
+            String lower = group.toLowerCase(Locale.ROOT);
+            String bg = "#30363d";
+            String fg = "#e6edf3";
+            if (lower.contains("prod")) {
+                bg = "#6e1b1b";
+                fg = "#ff7b72";
+            } else if (lower.contains("stag")) {
+                bg = "#4d3800";
+                fg = "#e3b341";
+            } else if (lower.contains("dev")) {
+                bg = "#123456";
+                fg = "#79c0ff";
+            }
+            return "-fx-background-color: " + bg + "; -fx-text-fill: " + fg
+                    + "; -fx-font-size: 10px; -fx-font-weight: bold; -fx-padding: 1 6 1 6; -fx-background-radius: 8;";
+        }
     }
 }
