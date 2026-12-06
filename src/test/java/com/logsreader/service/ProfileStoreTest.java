@@ -50,4 +50,16 @@ class ProfileStoreTest {
     void shellQuotesSingleQuotesSafely() {
         assertEquals("'/var/log/app'\"'\"'s.log'", SshService.shellQuote("/var/log/app's.log"));
     }
+
+    @Test
+    void buildsTailCommandsForSudoAndGzArchives() {
+        assertEquals("tail -n 500 -F -- '/var/log/syslog'",
+                SshService.buildTailCommand("/var/log/syslog", 500, false));
+        assertEquals("sudo -n tail -n 100 -F -- '/var/log/httpd/error_log'",
+                SshService.buildTailCommand("/var/log/httpd/error_log", 100, true));
+        assertEquals("gzip -dc -- '/var/log/syslog.2.gz'",
+                SshService.buildTailCommand("/var/log/syslog.2.gz", 500, false));
+        assertEquals("sudo -n gzip -dc -- '/var/log/httpd/error_log.1.gz'",
+                SshService.buildTailCommand("/var/log/httpd/error_log.1.gz", 500, true));
+    }
 }

@@ -18,10 +18,14 @@ class ServiceLogScannerTest {
                 POSTGRESQL|1|16.4|/var/log/postgresql|postgresql-16-main.log
                 HTTPD|1|2.4.58|/var/log/apache2|access.log,error.log
                 PHP|1|8.3.6|/var/log|php8.3-fpm.log
+                NGINX|1|1.24.0|/var/log/nginx|access.log,error.log
+                MYSQL|1|8.0.39|/var/log/mysql|error.log
+                REDIS|1|7.2.4|/var/log/redis|redis-server.log
+                DOCKER|1|27.1.1||api-gateway,postgres-db
                 """;
 
         List<DetectedService> services = ServiceLogScanner.parseScanOutput(sampleOutput);
-        assertEquals(3, services.size());
+        assertEquals(7, services.size());
 
         DetectedService pg = services.get(0);
         assertEquals(ServiceType.POSTGRESQL, pg.type());
@@ -41,6 +45,11 @@ class ServiceLogScannerTest {
         assertEquals("8.3.6", php.version());
         assertEquals("/var/log", php.logDirectory());
         assertEquals(List.of("php8.3-fpm.log"), php.logFiles());
+
+        DetectedService docker = services.get(6);
+        assertEquals(ServiceType.DOCKER, docker.type());
+        assertEquals("27.1.1", docker.version());
+        assertEquals(List.of("api-gateway", "postgres-db"), docker.logFiles());
     }
 
     @Test
