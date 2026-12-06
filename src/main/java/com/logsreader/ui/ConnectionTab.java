@@ -3,10 +3,12 @@ package com.logsreader.ui;
 import com.logsreader.model.DetectedService;
 import com.logsreader.model.RemoteFileItem;
 import com.logsreader.model.ServerProfile;
+import com.logsreader.model.ServiceType;
 import com.logsreader.service.ServiceLogScanner;
 import com.logsreader.service.SshService;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
+import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
@@ -14,6 +16,7 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -21,6 +24,7 @@ import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -33,13 +37,16 @@ import javafx.stage.Window;
 import java.io.File;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Consumer;
 
 /**
- * Represents one active SSH/SFTP connection with its own remote file browser and multiple {@link LogViewerTab}s.
+ * Represents one active SSH/SFTP connection with its own remote file browser, service scanner,
+ * systemd/Docker log pickers, pinned favorites, and side-by-side {@link LogViewerTab}s.
  */
 public class ConnectionTab extends Tab {
     private final ServerProfile profile;
     private final ExecutorService executor;
+    private final Consumer<ServerProfile> onProfileChanged;
     private final SshService sshService = new SshService();
     private final ServiceLogScanner serviceScanner = new ServiceLogScanner();
     private final ObservableList<RemoteFileItem> remoteFiles = FXCollections.observableArrayList();
@@ -48,16 +55,22 @@ public class ConnectionTab extends Tab {
     private Label statusBadge;
     private Button reconnectBtn;
     private Button scanServicesBtn;
+    private Button systemdBtn;
+    private Button dockerBtn;
+    private ToggleButton splitViewToggle;
     private HBox servicesBar;
     private TextField pathField;
     private ListView<RemoteFileItem> fileListView;
-    private TabPane logsTabPane;
+    private SplitPane logsSplitPane;
+    private TabPane primaryLogsTabPane;
+    private TabPane secondaryLogsTabPane;
     private Label emptyLogsPlaceholder;
     private Label messageLabel;
 
-    public ConnectionTab(ServerProfile profile, ExecutorService executor) {
+    public ConnectionTab(ServerProfile profile, ExecutorService executor, Consumer<ServerProfile> onProfileChanged) {
         this.profile = profile;
         this.executor = executor;
+        this.onProfileChanged = onProfileChanged;
         this.currentRemoteDir = profile.getDefaultLogPath();
 
         String title = (profile.getName() != null && !profile.getName().isBlank())
@@ -74,15 +87,20 @@ public class ConnectionTab extends Tab {
     }
 
     public void dispose() {
-        if (logsTabPane != null) {
-            for (Tab tab : List.copyOf(logsTabPane.getTabs())) {
+        disposeTabPane(primaryLogsTabPane);
+        disposeTabPane(secondaryLogsTabPane);
+        sshService.disconnect();
+    }
+
+    private void disposeTabPane(TabPane pane) {
+        if (pane != null) {
+            for (Tab tab : List.copyOf(pane.getTabs())) {
                 if (tab instanceof LogViewerTab logTab) {
                     logTab.dispose();
                 }
             }
-            logsTabPane.getTabs().clear();
+            pane.getTabs().clear();
         }
-        sshService.disconnect();
     }
 
     private BorderPane buildContent() {
@@ -115,14 +133,29 @@ public class ConnectionTab extends Tab {
 
         scanServicesBtn = new Button("Scan Services");
         scanServicesBtn.setDisable(true);
-        scanServicesBtn.setTooltip(new Tooltip("Detect PostgreSQL, httpd/Apache, and PHP versions & log directories"));
+        scanServicesBtn.setTooltip(new Tooltip("Detect PostgreSQL, httpd, PHP, Nginx, MySQL, Redis, Docker"));
         scanServicesBtn.setOnAction(e -> scanServicesAsync());
 
-        HBox topBar = new HBox(8, statusBadge, reconnectBtn, new Label("Path:"), pathField, upBtn, goBtn, refreshBtn, scanServicesBtn);
+        systemdBtn = new Button("systemd");
+        systemdBtn.setDisable(true);
+        systemdBtn.setTooltip(new Tooltip("Stream journalctl logs for a running systemd service"));
+        systemdBtn.setOnAction(e -> pickAndOpenSystemdUnit());
+
+        dockerBtn = new Button("Docker");
+        dockerBtn.setDisable(true);
+        dockerBtn.setTooltip(new Tooltip("Stream docker logs for a running container"));
+        dockerBtn.setOnAction(e -> pickAndOpenDockerContainer());
+
+        splitViewToggle = new ToggleButton("Split View");
+        splitViewToggle.setTooltip(new Tooltip("Show two log tab panes side-by-side"));
+        splitViewToggle.setOnAction(e -> updateSplitView());
+
+        HBox topBar = new HBox(6, statusBadge, reconnectBtn, new Label("Path:"), pathField,
+                upBtn, goBtn, refreshBtn, scanServicesBtn, systemdBtn, dockerBtn, splitViewToggle);
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.getStyleClass().add("toolbar-bar");
 
-        servicesBar = new HBox(8, new Label("Services: (connect to scan PostgreSQL, httpd, PHP)"));
+        servicesBar = new HBox(8, new Label("Services: (connect to scan PostgreSQL, httpd, PHP, Nginx, MySQL, Redis, Docker)"));
         servicesBar.setAlignment(Pos.CENTER_LEFT);
         servicesBar.getStyleClass().add("toolbar-bar");
         servicesBar.setPadding(new Insets(4, 12, 6, 12));
@@ -141,7 +174,7 @@ public class ConnectionTab extends Tab {
                     setText(null);
                     setTooltip(null);
                 } else {
-                    String icon = item.directory() ? "[DIR] " : "      ";
+                    String icon = item.directory() ? "[DIR] " : (item.name().endsWith(".gz") ? "[GZ]  " : "      ");
                     setText(icon + item.name() + "   (" + item.formattedSize() + ")");
                     setTooltip(new Tooltip(item.fullPath() + " | " + item.permissions() + " | " + item.formattedModifiedTime()));
                 }
@@ -167,19 +200,26 @@ public class ConnectionTab extends Tab {
         VBox filePane = new VBox(filesHeader, fileListView, fileActions);
         filePane.getStyleClass().add("sidebar-pane");
 
-        logsTabPane = new TabPane();
-        logsTabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
+        primaryLogsTabPane = new TabPane();
+        primaryLogsTabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
 
-        emptyLogsPlaceholder = new Label("Double-click any log file on the left to open it in a new tab.\nYou can open multiple log files at once on this connection.");
+        secondaryLogsTabPane = new TabPane();
+        secondaryLogsTabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
+
+        emptyLogsPlaceholder = new Label("Double-click any log file (including .gz) on the left, or use systemd / Docker above.");
         emptyLogsPlaceholder.setStyle("-fx-text-fill: #8b949e; -fx-text-alignment: center;");
-        logsTabPane.getTabs().addListener((javafx.collections.ListChangeListener<Tab>) c ->
-                emptyLogsPlaceholder.setVisible(logsTabPane.getTabs().isEmpty()));
+        ListChangeListener<Tab> emptyListener = c -> updateEmptyPlaceholder();
+        primaryLogsTabPane.getTabs().addListener(emptyListener);
+        secondaryLogsTabPane.getTabs().addListener(emptyListener);
 
-        StackPane logsArea = new StackPane(logsTabPane, emptyLogsPlaceholder);
+        logsSplitPane = new SplitPane(primaryLogsTabPane);
+        logsSplitPane.setOrientation(Orientation.HORIZONTAL);
+
+        StackPane logsArea = new StackPane(logsSplitPane, emptyLogsPlaceholder);
 
         SplitPane splitPane = new SplitPane(filePane, logsArea);
         splitPane.setOrientation(Orientation.HORIZONTAL);
-        splitPane.setDividerPositions(0.28);
+        splitPane.setDividerPositions(0.25);
 
         messageLabel = new Label("Connecting to " + profile.getHost() + "...");
         HBox statusBar = new HBox(messageLabel);
@@ -190,6 +230,42 @@ public class ConnectionTab extends Tab {
         container.setCenter(splitPane);
         container.setBottom(statusBar);
         return container;
+    }
+
+    private void updateEmptyPlaceholder() {
+        boolean empty = primaryLogsTabPane.getTabs().isEmpty() && secondaryLogsTabPane.getTabs().isEmpty();
+        emptyLogsPlaceholder.setVisible(empty);
+    }
+
+    private void updateSplitView() {
+        boolean split = splitViewToggle.isSelected();
+        if (split) {
+            if (!logsSplitPane.getItems().contains(secondaryLogsTabPane)) {
+                logsSplitPane.getItems().add(secondaryLogsTabPane);
+                logsSplitPane.setDividerPositions(0.5);
+            }
+        } else {
+            List<Tab> moveBack = List.copyOf(secondaryLogsTabPane.getTabs());
+            secondaryLogsTabPane.getTabs().clear();
+            primaryLogsTabPane.getTabs().addAll(moveBack);
+            logsSplitPane.getItems().remove(secondaryLogsTabPane);
+        }
+    }
+
+    private void moveTabBetweenPanes(LogViewerTab tab) {
+        if (primaryLogsTabPane.getTabs().contains(tab)) {
+            if (!splitViewToggle.isSelected()) {
+                splitViewToggle.setSelected(true);
+                updateSplitView();
+            }
+            primaryLogsTabPane.getTabs().remove(tab);
+            secondaryLogsTabPane.getTabs().add(tab);
+            secondaryLogsTabPane.getSelectionModel().select(tab);
+        } else if (secondaryLogsTabPane.getTabs().contains(tab)) {
+            secondaryLogsTabPane.getTabs().remove(tab);
+            primaryLogsTabPane.getTabs().add(tab);
+            primaryLogsTabPane.getSelectionModel().select(tab);
+        }
     }
 
     private void connectAsync() {
@@ -209,8 +285,11 @@ public class ConnectionTab extends Tab {
                     reconnectBtn.getStyleClass().setAll("button", "danger-button");
                     reconnectBtn.setDisable(false);
                     scanServicesBtn.setDisable(false);
+                    systemdBtn.setDisable(false);
+                    dockerBtn.setDisable(false);
                     messageLabel.setText("Connected. Listed " + items.size() + " items in " + currentRemoteDir);
                     scanServicesAsync();
+                    openPinnedFavorites();
                 });
             } catch (Exception ex) {
                 Platform.runLater(() -> {
@@ -225,6 +304,12 @@ public class ConnectionTab extends Tab {
         });
     }
 
+    private void openPinnedFavorites() {
+        for (String pinnedPath : profile.getPinnedLogPaths()) {
+            openStreamInTab(LogViewerTab.StreamMode.FILE, pinnedPath);
+        }
+    }
+
     private void disconnect() {
         dispose();
         remoteFiles.clear();
@@ -232,6 +317,8 @@ public class ConnectionTab extends Tab {
         reconnectBtn.setText("Reconnect");
         reconnectBtn.getStyleClass().setAll("button", "primary-button");
         scanServicesBtn.setDisable(true);
+        systemdBtn.setDisable(true);
+        dockerBtn.setDisable(true);
         servicesBar.getChildren().setAll(new Label("Services: (disconnected)"));
         messageLabel.setText("Disconnected.");
     }
@@ -241,7 +328,7 @@ public class ConnectionTab extends Tab {
             return;
         }
         scanServicesBtn.setDisable(true);
-        servicesBar.getChildren().setAll(new Label("Scanning PostgreSQL, httpd, PHP versions and log paths..."));
+        servicesBar.getChildren().setAll(new Label("Scanning services and log paths..."));
 
         executor.submit(() -> {
             try {
@@ -261,12 +348,19 @@ public class ConnectionTab extends Tab {
 
     private void renderDetectedServices(List<DetectedService> detected) {
         servicesBar.getChildren().clear();
-        servicesBar.getChildren().add(new Label("Detected Logs:"));
+        servicesBar.getChildren().add(new Label("Services:"));
         for (DetectedService svc : detected) {
             Button chip = new Button(svc.summaryLabel());
+            boolean isDocker = svc.type() == ServiceType.DOCKER && svc.installed();
             boolean hasDir = svc.logDirectory() != null && !svc.logDirectory().isBlank();
-            chip.setDisable(!hasDir);
-            if (hasDir) {
+            chip.setDisable(!hasDir && !isDocker);
+            if (isDocker) {
+                String hint = svc.logFiles().isEmpty()
+                        ? "No running containers"
+                        : "Containers: " + String.join(", ", svc.logFiles());
+                chip.setTooltip(new Tooltip("Click to pick a Docker container to stream\n" + hint));
+                chip.setOnAction(e -> pickAndOpenDockerContainer());
+            } else if (hasDir) {
                 String filesHint = svc.logFiles().isEmpty()
                         ? "No log files listed yet"
                         : "Files: " + String.join(", ", svc.logFiles());
@@ -282,8 +376,62 @@ public class ConnectionTab extends Tab {
     private void openServiceLogs(DetectedService svc) {
         navigateToDirectory(svc.logDirectory());
         if ("/var/log".equals(svc.logDirectory()) && svc.logFiles().size() == 1) {
-            openLogInTab(svc.logDirectory() + "/" + svc.logFiles().get(0));
+            openStreamInTab(LogViewerTab.StreamMode.FILE, svc.logDirectory() + "/" + svc.logFiles().get(0));
         }
+    }
+
+    private void pickAndOpenSystemdUnit() {
+        if (!sshService.isConnected()) {
+            return;
+        }
+        messageLabel.setText("Loading systemd units...");
+        executor.submit(() -> {
+            try {
+                List<String> units = sshService.listSystemdUnits();
+                Platform.runLater(() -> {
+                    if (units.isEmpty()) {
+                        showError("No systemd Units", "No running systemd service units found.");
+                        return;
+                    }
+                    ChoiceDialog<String> dialog = new ChoiceDialog<>(units.get(0), units);
+                    dialog.initOwner(getWindow());
+                    dialog.setTitle("Stream systemd (journalctl) Logs");
+                    dialog.setHeaderText("Select a running systemd service unit");
+                    dialog.setContentText("Service unit:");
+                    dialog.showAndWait().ifPresent(unit ->
+                            openStreamInTab(LogViewerTab.StreamMode.JOURNALCTL, unit));
+                });
+            } catch (Exception ex) {
+                Platform.runLater(() -> showError("systemd Error", ex.getMessage()));
+            }
+        });
+    }
+
+    private void pickAndOpenDockerContainer() {
+        if (!sshService.isConnected()) {
+            return;
+        }
+        messageLabel.setText("Loading Docker containers...");
+        executor.submit(() -> {
+            try {
+                List<String> containers = sshService.listDockerContainers();
+                Platform.runLater(() -> {
+                    if (containers.isEmpty()) {
+                        showError("No Docker Containers", "No running Docker containers found.");
+                        return;
+                    }
+                    ChoiceDialog<String> dialog = new ChoiceDialog<>(containers.get(0), containers);
+                    dialog.initOwner(getWindow());
+                    dialog.setTitle("Stream Docker Container Logs");
+                    dialog.setHeaderText("Select a running Docker container");
+                    dialog.setContentText("Container:");
+                    dialog.showAndWait().ifPresent(c ->
+                            openStreamInTab(LogViewerTab.StreamMode.DOCKER, c));
+                });
+            } catch (Exception ex) {
+                Platform.runLater(() -> showError("Docker Error", ex.getMessage()));
+            }
+        });
     }
 
     private void navigateToDirectory(String targetDir) {
@@ -328,21 +476,46 @@ public class ConnectionTab extends Tab {
         if (item.directory()) {
             navigateToDirectory(item.fullPath());
         } else {
-            openLogInTab(item.fullPath());
+            openStreamInTab(LogViewerTab.StreamMode.FILE, item.fullPath());
         }
     }
 
-    private void openLogInTab(String remoteFilePath) {
-        for (Tab tab : logsTabPane.getTabs()) {
-            if (tab instanceof LogViewerTab logTab && remoteFilePath.equals(logTab.getRemoteFilePath())) {
-                logsTabPane.getSelectionModel().select(logTab);
-                return;
+    private void openStreamInTab(LogViewerTab.StreamMode mode, String target) {
+        String key = mode.name() + ":" + target;
+        for (TabPane pane : List.of(primaryLogsTabPane, secondaryLogsTabPane)) {
+            for (Tab tab : pane.getTabs()) {
+                if (tab instanceof LogViewerTab logTab && key.equals(logTab.getTargetKey())) {
+                    pane.getSelectionModel().select(logTab);
+                    return;
+                }
             }
         }
-        LogViewerTab newTab = new LogViewerTab(sshService, remoteFilePath);
-        logsTabPane.getTabs().add(newTab);
-        logsTabPane.getSelectionModel().select(newTab);
-        messageLabel.setText("Opened log tab: " + remoteFilePath);
+        boolean pinned = mode == LogViewerTab.StreamMode.FILE && profile.getPinnedLogPaths().contains(target);
+        LogViewerTab newTab = new LogViewerTab(
+                sshService,
+                mode,
+                target,
+                pinned,
+                isNowPinned -> togglePinnedLog(target, isNowPinned),
+                this::moveTabBetweenPanes
+        );
+        primaryLogsTabPane.getTabs().add(newTab);
+        primaryLogsTabPane.getSelectionModel().select(newTab);
+        messageLabel.setText("Opened log tab: " + target);
+    }
+
+    private void togglePinnedLog(String remotePath, boolean pinned) {
+        List<String> pins = profile.getPinnedLogPaths();
+        if (pinned) {
+            if (!pins.contains(remotePath)) {
+                pins.add(remotePath);
+            }
+        } else {
+            pins.remove(remotePath);
+        }
+        if (onProfileChanged != null) {
+            onProfileChanged.accept(profile);
+        }
     }
 
     private void downloadSelectedFile() {

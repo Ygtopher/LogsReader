@@ -36,23 +36,37 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 /**
- * Self-contained closable tab that streams, filters, and exports a single remote log file.
+ * Self-contained closable tab that streams, filters, pins, and exports logs from a file,
+ * compressed {@code .gz} archive, {@code journalctl} unit, or Docker container.
  */
 public class LogViewerTab extends Tab {
     private static final int MAX_BUFFERED_LINES = 50_000;
 
+    public enum StreamMode {
+        FILE,
+        JOURNALCTL,
+        DOCKER
+    }
+
     private final SshService sshService;
-    private final String remoteFilePath;
+    private final StreamMode streamMode;
+    private final String targetName;
+    private final String baseTitle;
     private final LogFilter logFilter = new LogFilter();
 
     private final ObservableList<LogLine> allLogLines = FXCollections.observableArrayList();
-    private final FilteredList<LogLine> filteredLogLines = new FilteredList<>(allLogLines, logFilter::matches);
+    private final Set<Long> visibleLineNumbers = new HashSet<>();
+    private final FilteredList<LogLine> filteredLogLines = new FilteredList<>(allLogLines, this::shouldShowLine);
     private final ConcurrentLinkedQueue<String> incomingQueue = new ConcurrentLinkedQueue<>();
     private final AtomicLong lineCounter = new AtomicLong(0);
 
@@ -60,9 +74,17 @@ public class LogViewerTab extends Tab {
     private Timeline flushTimeline;
     private boolean tailPaused = false;
 
+    private long errorCount = 0;
+    private long warnCount = 0;
+    private long infoCount = 0;
+    private long unreadErrors = 0;
+
     private ComboBox<Integer> initialLinesBox;
+    private ComboBox<LogFilter.TimeRange> timeRangeBox;
+    private CheckBox groupStackCheck;
     private ToggleButton pauseResumeBtn;
     private CheckBox autoScrollCheck;
+    private ToggleButton pinBtn;
     private TextField searchField;
     private ToggleButton regexToggle;
     private ToggleButton caseToggle;
@@ -70,25 +92,52 @@ public class LogViewerTab extends Tab {
     private ListView<LogLine> logListView;
     private Label streamStateLabel;
     private Label lineStatsLabel;
+    private Label levelStatsLabel;
 
-    public LogViewerTab(SshService sshService, String remoteFilePath) {
+    public LogViewerTab(
+            SshService sshService,
+            StreamMode streamMode,
+            String targetName,
+            boolean initiallyPinned,
+            Consumer<Boolean> onPinToggled,
+            Consumer<LogViewerTab> onMoveToSplit
+    ) {
         this.sshService = sshService;
-        this.remoteFilePath = remoteFilePath;
+        this.streamMode = streamMode;
+        this.targetName = targetName;
 
-        String fileName = new File(remoteFilePath).getName();
-        setText(fileName.isEmpty() ? remoteFilePath : fileName);
-        setTooltip(new Tooltip(remoteFilePath));
+        this.baseTitle = switch (streamMode) {
+            case FILE -> {
+                String name = new File(targetName).getName();
+                yield name.isEmpty() ? targetName : name;
+            }
+            case JOURNALCTL -> "journal:" + targetName;
+            case DOCKER -> "docker:" + targetName;
+        };
+
+        setText(baseTitle);
+        setTooltip(new Tooltip(streamMode + ": " + targetName));
         setClosable(true);
 
-        setContent(buildContent());
+        setContent(buildContent(initiallyPinned, onPinToggled, onMoveToSplit));
+        selectedProperty().addListener((obs, wasSelected, isSelected) -> {
+            if (isSelected && unreadErrors > 0) {
+                unreadErrors = 0;
+                updateTabTitle();
+            }
+        });
+
         startFlushTimer();
         setOnClosed(e -> dispose());
-
         startTailing();
     }
 
+    public String getTargetKey() {
+        return streamMode.name() + ":" + targetName;
+    }
+
     public String getRemoteFilePath() {
-        return remoteFilePath;
+        return targetName;
     }
 
     public void dispose() {
@@ -98,8 +147,12 @@ public class LogViewerTab extends Tab {
         stopTail();
     }
 
-    private VBox buildContent() {
-        Label fileLabel = new Label(remoteFilePath);
+    private VBox buildContent(
+            boolean initiallyPinned,
+            Consumer<Boolean> onPinToggled,
+            Consumer<LogViewerTab> onMoveToSplit
+    ) {
+        Label fileLabel = new Label(targetName);
         fileLabel.setStyle("-fx-font-weight: bold;");
 
         initialLinesBox = new ComboBox<>(FXCollections.observableArrayList(100, 500, 1000, 5000));
@@ -115,23 +168,46 @@ public class LogViewerTab extends Tab {
         autoScrollCheck = new CheckBox("Auto-scroll");
         autoScrollCheck.setSelected(true);
 
+        pinBtn = new ToggleButton(initiallyPinned ? "Pinned" : "Pin");
+        pinBtn.setSelected(initiallyPinned);
+        pinBtn.setVisible(streamMode == StreamMode.FILE);
+        pinBtn.setManaged(streamMode == StreamMode.FILE);
+        pinBtn.setTooltip(new Tooltip("Pin favorite log to auto-open on connect"));
+        pinBtn.setOnAction(e -> {
+            boolean pinned = pinBtn.isSelected();
+            pinBtn.setText(pinned ? "Pinned" : "Pin");
+            if (onPinToggled != null) {
+                onPinToggled.accept(pinned);
+            }
+        });
+
+        Button splitBtn = new Button("Split");
+        splitBtn.setTooltip(new Tooltip("Move tab between primary and side-by-side split pane"));
+        splitBtn.setOnAction(e -> {
+            if (onMoveToSplit != null) {
+                onMoveToSplit.accept(this);
+            }
+        });
+
         Button clearBtn = new Button("Clear");
         clearBtn.setOnAction(e -> clearLogs());
 
-        Button exportBtn = new Button("Export Filtered");
+        Button exportBtn = new Button("Export");
         exportBtn.setOnAction(e -> exportFilteredLogs());
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox topControls = new HBox(8,
+        HBox topControls = new HBox(6,
                 fileLabel,
                 spacer,
-                new Label("Tail lines:"),
+                new Label("Lines:"),
                 initialLinesBox,
                 reloadBtn,
                 pauseResumeBtn,
                 autoScrollCheck,
+                pinBtn,
+                splitBtn,
                 clearBtn,
                 exportBtn
         );
@@ -150,10 +226,26 @@ public class LogViewerTab extends Tab {
         caseToggle.setTooltip(new Tooltip("Case sensitive"));
         caseToggle.setOnAction(e -> applyFilters());
 
+        timeRangeBox = new ComboBox<>(FXCollections.observableArrayList(LogFilter.TimeRange.values()));
+        timeRangeBox.setValue(LogFilter.TimeRange.ALL);
+        timeRangeBox.setTooltip(new Tooltip("Filter by timestamp window"));
+        timeRangeBox.setOnAction(e -> {
+            logFilter.setTimeRange(timeRangeBox.getValue());
+            refreshFilteredView();
+        });
+
+        groupStackCheck = new CheckBox("Group Stack");
+        groupStackCheck.setSelected(true);
+        groupStackCheck.setTooltip(new Tooltip("Keep multi-line stack traces attached to parent ERROR line"));
+        groupStackCheck.setOnAction(e -> {
+            logFilter.setGroupStackTraces(groupStackCheck.isSelected());
+            refreshFilteredView();
+        });
+
         regexErrorLabel = new Label();
         regexErrorLabel.setStyle("-fx-text-fill: #f85149; -fx-font-size: 11px; -fx-padding: 0 10 0 10;");
 
-        HBox searchRow = new HBox(6, searchField, regexToggle, caseToggle);
+        HBox searchRow = new HBox(6, searchField, regexToggle, caseToggle, timeRangeBox, groupStackCheck);
         for (LogLevel level : LogLevel.values()) {
             ToggleButton chip = new ToggleButton(level.getLabel());
             chip.setSelected(true);
@@ -175,8 +267,12 @@ public class LogViewerTab extends Tab {
         streamStateLabel = new Label("IDLE");
         streamStateLabel.setStyle("-fx-font-weight: bold;");
         lineStatsLabel = new Label("Lines: 0 / 0");
+        levelStatsLabel = new Label("ERR: 0 | WARN: 0 | INFO: 0");
 
-        HBox footer = new HBox(12, streamStateLabel, lineStatsLabel);
+        Region footerSpacer = new Region();
+        HBox.setHgrow(footerSpacer, Priority.ALWAYS);
+
+        HBox footer = new HBox(12, streamStateLabel, lineStatsLabel, footerSpacer, levelStatsLabel);
         footer.setAlignment(Pos.CENTER_LEFT);
         footer.getStyleClass().add("status-bar");
 
@@ -196,21 +292,78 @@ public class LogViewerTab extends Tab {
         List<LogLine> batch = new ArrayList<>();
         String raw;
         int count = 0;
+        long newErrors = 0;
         while (count < 500 && (raw = incomingQueue.poll()) != null) {
-            batch.add(LogLine.of(lineCounter.incrementAndGet(), raw));
+            LogLine parsed = LogLine.of(lineCounter.incrementAndGet(), raw);
+            batch.add(parsed);
+            switch (parsed.level()) {
+                case ERROR -> {
+                    errorCount++;
+                    newErrors++;
+                }
+                case WARN -> warnCount++;
+                case INFO -> infoCount++;
+                default -> { }
+            }
             count++;
         }
         if (batch.isEmpty()) {
             return;
         }
+        recomputeVisibleSetForBatch(batch);
         allLogLines.addAll(batch);
         if (allLogLines.size() > MAX_BUFFERED_LINES) {
-            allLogLines.remove(0, allLogLines.size() - MAX_BUFFERED_LINES);
+            int excess = allLogLines.size() - MAX_BUFFERED_LINES;
+            for (int i = 0; i < excess; i++) {
+                visibleLineNumbers.remove(allLogLines.get(i).lineNumber());
+            }
+            allLogLines.remove(0, excess);
         }
-        updateLineStats();
+        if (newErrors > 0 && !isSelected()) {
+            unreadErrors += newErrors;
+            updateTabTitle();
+        }
+        updateStats();
         if (autoScrollCheck.isSelected() && !filteredLogLines.isEmpty()) {
             logListView.scrollTo(filteredLogLines.size() - 1);
         }
+    }
+
+    private boolean shouldShowLine(LogLine line) {
+        return visibleLineNumbers.contains(line.lineNumber());
+    }
+
+    private void recomputeVisibleSetForBatch(List<LogLine> batch) {
+        Instant now = Instant.now();
+        boolean parentVisible = !allLogLines.isEmpty()
+                && visibleLineNumbers.contains(allLogLines.get(allLogLines.size() - 1).lineNumber());
+        for (LogLine line : batch) {
+            boolean show = computeVisibility(line, parentVisible, now);
+            if (show) {
+                visibleLineNumbers.add(line.lineNumber());
+            }
+            parentVisible = show;
+        }
+    }
+
+    private void recomputeAllVisible() {
+        visibleLineNumbers.clear();
+        Instant now = Instant.now();
+        boolean parentVisible = false;
+        for (LogLine line : allLogLines) {
+            boolean show = computeVisibility(line, parentVisible, now);
+            if (show) {
+                visibleLineNumbers.add(line.lineNumber());
+            }
+            parentVisible = show;
+        }
+    }
+
+    private boolean computeVisibility(LogLine line, boolean parentVisible, Instant now) {
+        if (logFilter.isGroupStackTraces() && line.stackTraceContinuation() && parentVisible) {
+            return true;
+        }
+        return logFilter.matches(line, now);
     }
 
     public void startTailing() {
@@ -224,22 +377,47 @@ public class LogViewerTab extends Tab {
         tailPaused = false;
         pauseResumeBtn.setSelected(false);
         pauseResumeBtn.setText("Pause");
-        pauseResumeBtn.setDisable(false);
-        streamStateLabel.setText("LIVE");
+        boolean isArchive = streamMode == StreamMode.FILE && targetName.endsWith(".gz");
+        pauseResumeBtn.setDisable(isArchive);
+        streamStateLabel.setText(isArchive ? "ARCHIVE (.gz)" : "LIVE");
 
         int initialLines = initialLinesBox.getValue() != null ? initialLinesBox.getValue() : 500;
         try {
-            activeTail = sshService.startTail(
-                    remoteFilePath,
-                    initialLines,
-                    incomingQueue::offer,
-                    err -> Platform.runLater(() -> streamStateLabel.setText("ERROR: " + err.getMessage())),
-                    () -> Platform.runLater(() -> {
-                        if (!tailPaused) {
-                            streamStateLabel.setText("ENDED");
-                        }
-                    })
-            );
+            activeTail = switch (streamMode) {
+                case FILE -> sshService.startTail(
+                        targetName,
+                        initialLines,
+                        incomingQueue::offer,
+                        err -> Platform.runLater(() -> streamStateLabel.setText("ERROR: " + err.getMessage())),
+                        () -> Platform.runLater(() -> {
+                            if (!tailPaused && !isArchive) {
+                                streamStateLabel.setText("ENDED");
+                            }
+                        })
+                );
+                case JOURNALCTL -> sshService.startJournalTail(
+                        targetName,
+                        initialLines,
+                        incomingQueue::offer,
+                        err -> Platform.runLater(() -> streamStateLabel.setText("ERROR: " + err.getMessage())),
+                        () -> Platform.runLater(() -> {
+                            if (!tailPaused) {
+                                streamStateLabel.setText("ENDED");
+                            }
+                        })
+                );
+                case DOCKER -> sshService.startDockerTail(
+                        targetName,
+                        initialLines,
+                        incomingQueue::offer,
+                        err -> Platform.runLater(() -> streamStateLabel.setText("ERROR: " + err.getMessage())),
+                        () -> Platform.runLater(() -> {
+                            if (!tailPaused) {
+                                streamStateLabel.setText("ENDED");
+                            }
+                        })
+                );
+            };
         } catch (Exception ex) {
             streamStateLabel.setText("ERROR");
             showError("Failed to Start Tail", ex.getMessage());
@@ -265,9 +443,15 @@ public class LogViewerTab extends Tab {
 
     private void clearLogs() {
         incomingQueue.clear();
+        visibleLineNumbers.clear();
         allLogLines.clear();
         lineCounter.set(0);
-        updateLineStats();
+        errorCount = 0;
+        warnCount = 0;
+        infoCount = 0;
+        unreadErrors = 0;
+        updateTabTitle();
+        updateStats();
     }
 
     private void exportFilteredLogs() {
@@ -277,7 +461,7 @@ public class LogViewerTab extends Tab {
         }
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Export Filtered Logs");
-        chooser.setInitialFileName(new File(remoteFilePath).getName() + ".filtered.log");
+        chooser.setInitialFileName(baseTitle.replace(':', '_') + ".filtered.log");
         File dest = chooser.showSaveDialog(getWindow());
         if (dest == null) {
             return;
@@ -306,12 +490,22 @@ public class LogViewerTab extends Tab {
     }
 
     private void refreshFilteredView() {
-        filteredLogLines.setPredicate(logFilter::matches);
-        updateLineStats();
+        recomputeAllVisible();
+        filteredLogLines.setPredicate(this::shouldShowLine);
+        updateStats();
     }
 
-    private void updateLineStats() {
+    private void updateTabTitle() {
+        if (unreadErrors > 0) {
+            setText(baseTitle + " [" + unreadErrors + " ERR]");
+        } else {
+            setText(baseTitle);
+        }
+    }
+
+    private void updateStats() {
         lineStatsLabel.setText("Lines: " + filteredLogLines.size() + " / " + allLogLines.size());
+        levelStatsLabel.setText("ERR: " + errorCount + " | WARN: " + warnCount + " | INFO: " + infoCount);
     }
 
     private void showError(String title, String message) {

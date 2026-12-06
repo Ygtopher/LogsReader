@@ -233,7 +233,10 @@ public class MainView {
         if (!promptMissingSecretIfNeeded(sessionProfile)) {
             return;
         }
-        ConnectionTab tab = new ConnectionTab(sessionProfile, executor);
+        ConnectionTab tab = new ConnectionTab(sessionProfile, executor, updated -> {
+            selected.setPinnedLogPaths(updated.getPinnedLogPaths());
+            saveProfiles();
+        });
         connectionsTabPane.getTabs().add(tab);
         connectionsTabPane.getSelectionModel().select(tab);
     }
@@ -251,10 +254,30 @@ public class MainView {
         copy.setRememberCredentials(source.isRememberCredentials());
         copy.setPassword(source.getPassword());
         copy.setPassphrase(source.getPassphrase());
+        copy.setUseSudo(source.isUseSudo());
+        copy.setUseBastion(source.isUseBastion());
+        copy.setBastionHost(source.getBastionHost());
+        copy.setBastionPort(source.getBastionPort());
+        copy.setBastionUsername(source.getBastionUsername());
+        copy.setBastionAuthType(source.getBastionAuthType());
+        copy.setBastionPrivateKeyPath(source.getBastionPrivateKeyPath());
+        copy.setBastionPassword(source.getBastionPassword());
+        copy.setBastionPassphrase(source.getBastionPassphrase());
+        copy.setPinnedLogPaths(source.getPinnedLogPaths());
         return copy;
     }
 
     private boolean promptMissingSecretIfNeeded(ServerProfile profile) {
+        if (profile.isUseBastion()
+                && profile.getBastionAuthType() == AuthType.PASSWORD
+                && profile.getBastionPassword().isEmpty()) {
+            Optional<String> bSecret = promptSecret("Bastion Password",
+                    "Enter password for bastion " + profile.getBastionUsername() + "@" + profile.getBastionHost());
+            if (bSecret.isEmpty()) {
+                return false;
+            }
+            profile.setBastionPassword(bSecret.get());
+        }
         if (profile.getAuthType() == AuthType.PASSWORD && profile.getPassword().isEmpty()) {
             Optional<String> secret = promptSecret("SSH Password",
                     "Enter password for " + profile.getUsername() + "@" + profile.getHost());
