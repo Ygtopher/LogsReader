@@ -104,6 +104,63 @@ public class ServiceLogScanner {
                 fi
                 PHP_INST="0"; if [ -n "$PHP_VER" ] || [ -n "$PHP_DIR" ]; then PHP_INST="1"; fi
                 echo "PHP|${PHP_INST}|${PHP_VER}|${PHP_DIR}|${PHP_FILES}"
+
+                # Nginx
+                NGINX_VER=""
+                if command -v nginx >/dev/null 2>&1; then
+                  NGINX_VER=$(nginx -v 2>&1 | head -n1 | grep -oE "[0-9]+\\.[0-9]+(\\.[0-9]+)*" | head -n1)
+                fi
+                NGINX_DIR=""
+                if [ -d "/var/log/nginx" ]; then NGINX_DIR="/var/log/nginx"; fi
+                NGINX_FILES=""
+                if [ -n "$NGINX_DIR" ]; then
+                  NGINX_FILES=$(ls -1 "$NGINX_DIR" 2>/dev/null | head -n 10 | tr "\\n" "," | sed "s/,$//")
+                fi
+                NGINX_INST="0"; if [ -n "$NGINX_VER" ] || [ -n "$NGINX_DIR" ]; then NGINX_INST="1"; fi
+                echo "NGINX|${NGINX_INST}|${NGINX_VER}|${NGINX_DIR}|${NGINX_FILES}"
+
+                # MySQL / MariaDB
+                MYSQL_VER=""
+                for bin in mysql mariadbd mysqld; do
+                  if command -v "$bin" >/dev/null 2>&1; then
+                    MYSQL_VER=$("$bin" --version 2>/dev/null | head -n1 | grep -oE "[0-9]+\\.[0-9]+(\\.[0-9]+)*" | head -n1)
+                    break
+                  fi
+                done
+                MYSQL_DIR=""
+                for d in "/var/log/mysql" "/var/log/mariadb"; do
+                  if [ -d "$d" ]; then MYSQL_DIR="$d"; break; fi
+                done
+                MYSQL_FILES=""
+                if [ -n "$MYSQL_DIR" ]; then
+                  MYSQL_FILES=$(ls -1 "$MYSQL_DIR" 2>/dev/null | head -n 10 | tr "\\n" "," | sed "s/,$//")
+                fi
+                MYSQL_INST="0"; if [ -n "$MYSQL_VER" ] || [ -n "$MYSQL_DIR" ]; then MYSQL_INST="1"; fi
+                echo "MYSQL|${MYSQL_INST}|${MYSQL_VER}|${MYSQL_DIR}|${MYSQL_FILES}"
+
+                # Redis
+                REDIS_VER=""
+                if command -v redis-server >/dev/null 2>&1; then
+                  REDIS_VER=$(redis-server --version 2>/dev/null | head -n1 | grep -oE "[0-9]+\\.[0-9]+(\\.[0-9]+)*" | head -n1)
+                fi
+                REDIS_DIR=""
+                if [ -d "/var/log/redis" ]; then REDIS_DIR="/var/log/redis"; fi
+                REDIS_FILES=""
+                if [ -n "$REDIS_DIR" ]; then
+                  REDIS_FILES=$(ls -1 "$REDIS_DIR" 2>/dev/null | head -n 10 | tr "\\n" "," | sed "s/,$//")
+                fi
+                REDIS_INST="0"; if [ -n "$REDIS_VER" ] || [ -n "$REDIS_DIR" ]; then REDIS_INST="1"; fi
+                echo "REDIS|${REDIS_INST}|${REDIS_VER}|${REDIS_DIR}|${REDIS_FILES}"
+
+                # Docker
+                DOCKER_VER=""
+                DOCKER_CONTAINERS=""
+                if command -v docker >/dev/null 2>&1; then
+                  DOCKER_VER=$(docker --version 2>/dev/null | head -n1 | grep -oE "[0-9]+\\.[0-9]+(\\.[0-9]+)*" | head -n1)
+                  DOCKER_CONTAINERS=$(docker ps --format "{{.Names}}" 2>/dev/null | head -n 10 | tr "\\n" "," | sed "s/,$//")
+                fi
+                DOCKER_INST="0"; if [ -n "$DOCKER_VER" ]; then DOCKER_INST="1"; fi
+                echo "DOCKER|${DOCKER_INST}|${DOCKER_VER}||${DOCKER_CONTAINERS}"
                 '
                 """;
     }
@@ -148,6 +205,10 @@ public class ServiceLogScanner {
             case "POSTGRESQL" -> ServiceType.POSTGRESQL;
             case "HTTPD" -> ServiceType.HTTPD;
             case "PHP" -> ServiceType.PHP;
+            case "NGINX" -> ServiceType.NGINX;
+            case "MYSQL" -> ServiceType.MYSQL;
+            case "REDIS" -> ServiceType.REDIS;
+            case "DOCKER" -> ServiceType.DOCKER;
             default -> null;
         };
     }
