@@ -31,6 +31,7 @@ import java.util.function.Consumer;
 public class SshService implements AutoCloseable {
     private static final int CONNECT_TIMEOUT_MS = 12_000;
 
+    private Session bastionSession;
     private Session session;
     private ServerProfile currentProfile;
 
@@ -38,36 +39,78 @@ public class SshService implements AutoCloseable {
         disconnect();
 
         JSch jsch = new JSch();
-        if (profile.getAuthType() == AuthType.SSH_KEY) {
-            String keyPath = profile.getPrivateKeyPath().trim();
+        String targetHost = profile.getHost();
+        int targetPort = profile.getPort();
+
+        if (profile.isUseBastion() && !profile.getBastionHost().isBlank()) {
+            bastionSession = openSession(
+                    jsch,
+                    profile.getBastionHost(),
+                    profile.getBastionPort(),
+                    profile.getBastionUsername(),
+                    profile.getBastionAuthType(),
+                    profile.getBastionPassword(),
+                    profile.getBastionPrivateKeyPath(),
+                    profile.getBastionPassphrase()
+            );
+            int localPort = bastionSession.setPortForwardingL(0, targetHost, targetPort);
+            targetHost = "127.0.0.1";
+            targetPort = localPort;
+        }
+
+        Session newSession = openSession(
+                jsch,
+                targetHost,
+                targetPort,
+                profile.getUsername(),
+                profile.getAuthType(),
+                profile.getPassword(),
+                profile.getPrivateKeyPath(),
+                profile.getPassphrase()
+        );
+
+        this.session = newSession;
+        this.currentProfile = profile;
+    }
+
+    private Session openSession(
+            JSch jsch,
+            String host,
+            int port,
+            String username,
+            AuthType authType,
+            String password,
+            String privateKeyPath,
+            String passphrase
+    ) throws JSchException {
+        if (authType == AuthType.SSH_KEY) {
+            String keyPath = privateKeyPath == null ? "" : privateKeyPath.trim();
             if (keyPath.isEmpty()) {
                 throw new JSchException("SSH private key path is required.");
             }
-            if (!profile.getPassphrase().isEmpty()) {
-                jsch.addIdentity(keyPath, profile.getPassphrase());
+            if (passphrase != null && !passphrase.isEmpty()) {
+                jsch.addIdentity(keyPath, passphrase);
             } else {
                 jsch.addIdentity(keyPath);
             }
         }
 
-        Session newSession = jsch.getSession(profile.getUsername(), profile.getHost(), profile.getPort());
-        if (profile.getAuthType() == AuthType.PASSWORD) {
-            newSession.setPassword(profile.getPassword());
+        Session newSession = jsch.getSession(username, host, port);
+        if (authType == AuthType.PASSWORD) {
+            newSession.setPassword(password);
         }
 
         Properties config = new Properties();
         config.put("StrictHostKeyChecking", "no");
         config.put("PreferredAuthentications",
-                profile.getAuthType() == AuthType.SSH_KEY
+                authType == AuthType.SSH_KEY
                         ? "publickey,keyboard-interactive,password"
                         : "password,keyboard-interactive,publickey");
         newSession.setConfig(config);
         newSession.setServerAliveInterval(15_000);
         newSession.setServerAliveCountMax(3);
         newSession.connect(CONNECT_TIMEOUT_MS);
-
-        this.session = newSession;
-        this.currentProfile = profile;
+        return newSession;
     }
 
     public synchronized boolean isConnected() {
@@ -84,6 +127,12 @@ public class SshService implements AutoCloseable {
                 session.disconnect();
             }
             session = null;
+        }
+        if (bastionSession != null) {
+            if (bastionSession.isConnected()) {
+                bastionSession.disconnect();
+            }
+            bastionSession = null;
         }
         currentProfile = null;
     }
@@ -167,7 +216,18 @@ public class SshService implements AutoCloseable {
     }
 
     /**
-     * Starts streaming a remote log file using {@code tail -n <initialLines> -F}.
+     * Builds the remote shell command for tailing a file (handles {@code .gz} archives and optional {@code sudo}).
+     */
+    public static String buildTailCommand(String remotePath, int initialLines, boolean useSudo) {
+        String prefix = useSudo ? "sudo -n " : "";
+        if (remotePath != null && remotePath.endsWith(".gz")) {
+            return prefix + "gzip -dc -- " + shellQuote(remotePath);
+        }
+        return prefix + "tail -n " + Math.max(0, initialLines) + " -F -- " + shellQuote(remotePath);
+    }
+
+    /**
+     * Starts streaming a remote log file using {@code tail -n <initialLines> -F} (or {@code gzip -dc} for {@code .gz}).
      */
     public TailHandle startTail(
             String remotePath,
@@ -176,9 +236,70 @@ public class SshService implements AutoCloseable {
             Consumer<Throwable> onError,
             Runnable onComplete
     ) throws JSchException, IOException {
+        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
+        return startCommandStream(buildTailCommand(remotePath, initialLines, useSudo), onLine, onError, onComplete);
+    }
+
+    /**
+     * Streams a systemd service unit via {@code journalctl -u <unit> -n <initialLines> -f --no-pager}.
+     */
+    public TailHandle startJournalTail(
+            String unitName,
+            int initialLines,
+            Consumer<String> onLine,
+            Consumer<Throwable> onError,
+            Runnable onComplete
+    ) throws JSchException, IOException {
+        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
+        String prefix = useSudo ? "sudo -n " : "";
+        String cmd = prefix + "journalctl -u " + shellQuote(unitName) + " -n " + Math.max(0, initialLines) + " -f --no-pager";
+        return startCommandStream(cmd, onLine, onError, onComplete);
+    }
+
+    /**
+     * Streams a Docker container's stdout/stderr via {@code docker logs -n <initialLines> -f}.
+     */
+    public TailHandle startDockerTail(
+            String containerName,
+            int initialLines,
+            Consumer<String> onLine,
+            Consumer<Throwable> onError,
+            Runnable onComplete
+    ) throws JSchException, IOException {
+        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
+        String prefix = useSudo ? "sudo -n " : "";
+        String cmd = prefix + "docker logs -n " + Math.max(0, initialLines) + " -f " + shellQuote(containerName);
+        return startCommandStream(cmd, onLine, onError, onComplete);
+    }
+
+    /**
+     * Lists running systemd service unit names on the remote host.
+     */
+    public List<String> listSystemdUnits() throws JSchException, IOException {
+        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
+        String prefix = useSudo ? "sudo -n " : "";
+        String out = executeCommand(prefix + "systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | awk '{print $1}'");
+        return out.lines().map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    /**
+     * Lists running Docker container names on the remote host.
+     */
+    public List<String> listDockerContainers() throws JSchException, IOException {
+        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
+        String prefix = useSudo ? "sudo -n " : "";
+        String out = executeCommand(prefix + "docker ps --format '{{.Names}}' 2>/dev/null");
+        return out.lines().map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    private TailHandle startCommandStream(
+            String cmd,
+            Consumer<String> onLine,
+            Consumer<Throwable> onError,
+            Runnable onComplete
+    ) throws JSchException, IOException {
         Session activeSession = requireConnectedSession();
         ChannelExec channel = (ChannelExec) activeSession.openChannel("exec");
-        String cmd = "tail -n " + Math.max(0, initialLines) + " -F -- " + shellQuote(remotePath);
         channel.setCommand(cmd);
         channel.setInputStream(null);
 
