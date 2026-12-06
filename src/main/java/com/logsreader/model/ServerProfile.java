@@ -32,6 +32,11 @@ public class ServerProfile {
     private String bastionPassword = "";
     private String bastionPassphrase = "";
 
+    // Navigation & organization metadata
+    private String group = "";
+    private boolean favorite = false;
+    private long lastConnectedEpochMillis = 0L;
+
     // Favorite log paths auto-opened on connect
     private List<String> pinnedLogPaths = new ArrayList<>();
 
@@ -69,6 +74,9 @@ public class ServerProfile {
         copy.bastionUsername = this.bastionUsername;
         copy.bastionAuthType = this.bastionAuthType;
         copy.bastionPrivateKeyPath = this.bastionPrivateKeyPath;
+        copy.group = this.group;
+        copy.favorite = this.favorite;
+        copy.lastConnectedEpochMillis = this.lastConnectedEpochMillis;
         copy.pinnedLogPaths = new ArrayList<>(this.getPinnedLogPaths());
         if (this.rememberCredentials) {
             copy.password = this.password;
@@ -253,6 +261,30 @@ public class ServerProfile {
 
     public void setPinnedLogPaths(List<String> pinnedLogPaths) {
         this.pinnedLogPaths = pinnedLogPaths == null ? new ArrayList<>() : new ArrayList<>(pinnedLogPaths);
+    }
+
+    public String getGroup() {
+        return group == null ? "" : group;
+    }
+
+    public void setGroup(String group) {
+        this.group = group == null ? "" : group.trim();
+    }
+
+    public boolean isFavorite() {
+        return favorite;
+    }
+
+    public void setFavorite(boolean favorite) {
+        this.favorite = favorite;
+    }
+
+    public long getLastConnectedEpochMillis() {
+        return lastConnectedEpochMillis;
+    }
+
+    public void setLastConnectedEpochMillis(long lastConnectedEpochMillis) {
+        this.lastConnectedEpochMillis = lastConnectedEpochMillis;
     }
 
     @Override
