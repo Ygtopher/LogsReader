@@ -26,7 +26,7 @@ public class LogsReaderApp extends Application {
         } catch (Exception ignored) {
         }
 
-        primaryStage.setTitle("Linux Logs Reader");
+        primaryStage.setTitle("Linux Logs Reader - Created by Nsengiyumva christophe");
         primaryStage.setMinWidth(960);
         primaryStage.setMinHeight(600);
         primaryStage.setScene(scene);

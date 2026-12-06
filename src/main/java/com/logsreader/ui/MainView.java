@@ -103,9 +103,6 @@ public class MainView {
         Label appTitle = new Label("Linux Logs Reader v" + AppVersion.getCurrentVersion());
         appTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
 
-        Label authorLabel = new Label("Created by Nsengiyumva christophe");
-        authorLabel.setStyle("-fx-font-size: 12px; -fx-opacity: 0.75;");
-
         Button connectNewBtn = new Button("Connect (New Tab)");
         connectNewBtn.getStyleClass().add("primary-button");
         connectNewBtn.setOnAction(e -> openNewConnectionTab());
@@ -119,7 +116,7 @@ public class MainView {
         themeToggleBtn = new Button("Light Mode");
         themeToggleBtn.setOnAction(e -> toggleTheme());
 
-        HBox toolbar = new HBox(10, appTitle, authorLabel, connectNewBtn, spacer, checkUpdateBtn, themeToggleBtn);
+        HBox toolbar = new HBox(10, appTitle, connectNewBtn, spacer, checkUpdateBtn, themeToggleBtn);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("toolbar-bar");
         return toolbar;
