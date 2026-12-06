@@ -2,6 +2,14 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.5.0] - 2026-12-06
+
+### Added
+- **Profile Search & Group Navigation**: Real-time search box (by name, host, user, or group), group filter dropdown, and Starred-only toggle.
+- **Collapsible Profile Groups & Environment Badges**: Profiles organized in a collapsible tree with color-coded environment badges (`PROD`, `STAGING`, `DEV`).
+- **Starred Favorites & Recent Sorting**: Pin favorite servers to the top and sort by most recently connected.
+- **Keyboard Quick-Switcher (`Ctrl+K`)**: Fast command-palette style server switcher to connect in a new tab from the keyboard.
+
 ## [1.4.0] - 2026-12-06
 
 ### Added
