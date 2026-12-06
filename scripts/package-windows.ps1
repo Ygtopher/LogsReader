@@ -38,17 +38,24 @@ if (-not (Get-Command $JPackage -ErrorAction SilentlyContinue)) {
     }
 }
 
+$IconPath = Join-Path $RepoRoot "installer\app-icon.ico"
+$JPackageArgs = @(
+    "--type", "app-image",
+    "--name", "LinuxLogsReader",
+    "--app-version", $Version,
+    "--vendor", "Ygtopher",
+    "--description", "JavaFX desktop tool for reading and tailing Linux server logs over SSH/SFTP",
+    "--input", $InputDir,
+    "--main-jar", $MainJar.Name,
+    "--main-class", "com.logsreader.Launcher",
+    "--dest", $DistDir
+)
+if (Test-Path $IconPath) {
+    $JPackageArgs += @("--icon", $IconPath)
+}
+
 Write-Host "==> Creating self-contained Windows app-image with jpackage..."
-& $JPackage `
-    --type app-image `
-    --name "LinuxLogsReader" `
-    --app-version $Version `
-    --vendor "Ygtopher" `
-    --description "JavaFX desktop tool for reading and tailing Linux server logs over SSH/SFTP" `
-    --input $InputDir `
-    --main-jar $MainJar.Name `
-    --main-class "com.logsreader.Launcher" `
-    --dest $DistDir
+& $JPackage @JPackageArgs
 
 if ($LASTEXITCODE -ne 0) {
     throw "jpackage failed with exit code $LASTEXITCODE"
