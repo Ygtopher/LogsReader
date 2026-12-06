@@ -165,18 +165,18 @@ public class UpdateService {
             Path installerPath = updateDir.resolve("LinuxLogsReader-Setup-" + release.version() + ".exe");
             downloadFile(release.setupExeUrl(), installerPath);
 
-            String relaunchLine = isPackagedExe
-                    ? "start \"\" \"" + currentExe + "\""
-                    : "start \"\" \"%LOCALAPPDATA%\\Programs\\Linux Logs Reader\\LinuxLogsReader.exe\"";
+            String relaunchExe = isPackagedExe
+                    ? currentExe
+                    : "%LOCALAPPDATA%\\Programs\\Linux Logs Reader\\LinuxLogsReader.exe";
 
-            String script = "@echo off\r\n"
-                    + "timeout /t 2 /nobreak >nul\r\n"
-                    + "\"" + installerPath.toAbsolutePath() + "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS\r\n"
-                    + relaunchLine + "\r\n";
+            String vbs = "WScript.Sleep 2000\r\n"
+                    + "Set shell = CreateObject(\"WScript.Shell\")\r\n"
+                    + "shell.Run \"\"\"" + installerPath.toAbsolutePath() + "\"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS\", 0, True\r\n"
+                    + "shell.Run \"\"\"" + relaunchExe + "\"\"\", 1, False\r\n";
 
-            Path cmdFile = updateDir.resolve("apply-update.cmd");
-            Files.writeString(cmdFile, script, StandardCharsets.UTF_8);
-            new ProcessBuilder("cmd.exe", "/c", "start", "/min", "", cmdFile.toAbsolutePath().toString()).start();
+            Path vbsFile = updateDir.resolve("apply-update.vbs");
+            Files.writeString(vbsFile, vbs, StandardCharsets.UTF_8);
+            new ProcessBuilder("wscript.exe", "//B", "//Nologo", vbsFile.toAbsolutePath().toString()).start();
             onBeforeExit.run();
             return;
         }
@@ -187,17 +187,19 @@ public class UpdateService {
 
             Path appDir = Path.of(currentExe).getParent();
             Path extractDir = updateDir.resolve("extracted");
-            String script = "@echo off\r\n"
-                    + "timeout /t 2 /nobreak >nul\r\n"
-                    + "powershell -NoProfile -Command \"Expand-Archive -Path '" + zipPath.toAbsolutePath()
+            String psCommand = "Expand-Archive -Path '" + zipPath.toAbsolutePath()
                     + "' -DestinationPath '" + extractDir.toAbsolutePath() + "' -Force; "
                     + "Copy-Item -Path '" + extractDir.toAbsolutePath() + "\\LinuxLogsReader\\*' -Destination '"
-                    + appDir.toAbsolutePath() + "' -Recurse -Force\"\r\n"
-                    + "start \"\" \"" + currentExe + "\"\r\n";
+                    + appDir.toAbsolutePath() + "' -Recurse -Force";
 
-            Path cmdFile = updateDir.resolve("apply-update.cmd");
-            Files.writeString(cmdFile, script, StandardCharsets.UTF_8);
-            new ProcessBuilder("cmd.exe", "/c", "start", "/min", "", cmdFile.toAbsolutePath().toString()).start();
+            String vbs = "WScript.Sleep 2000\r\n"
+                    + "Set shell = CreateObject(\"WScript.Shell\")\r\n"
+                    + "shell.Run \"powershell.exe -NoProfile -WindowStyle Hidden -Command \"\"" + psCommand + "\"\"\", 0, True\r\n"
+                    + "shell.Run \"\"\"" + currentExe + "\"\"\", 1, False\r\n";
+
+            Path vbsFile = updateDir.resolve("apply-update.vbs");
+            Files.writeString(vbsFile, vbs, StandardCharsets.UTF_8);
+            new ProcessBuilder("wscript.exe", "//B", "//Nologo", vbsFile.toAbsolutePath().toString()).start();
             onBeforeExit.run();
             return;
         }
