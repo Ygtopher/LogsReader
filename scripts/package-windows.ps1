@@ -59,8 +59,13 @@ Write-Host "==> Creating portable ZIP: $ZipPath"
 Compress-Archive -Path $AppImageDir -DestinationPath $ZipPath -Force
 
 $Iscc = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
-if (-not $Iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
-    $Iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+if (-not $Iscc) {
+    $Candidates = @(
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "C:\Program Files\Inno Setup 6\ISCC.exe"
+    )
+    $Iscc = $Candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 
 if ($Iscc) {
