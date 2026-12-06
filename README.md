@@ -8,7 +8,11 @@ Created by **Nsengiyumva christophe**.
 
 - **Multiple Simultaneous Connections**: Connect to multiple Linux servers at the same time in independent closable connection tabs.
 - **Multiple Log Tabs per Connection**: Open and tail multiple remote log files simultaneously within each server connection, each with independent filters and controls.
-- **Service Version & Log Scanner**: Automatically detects installed versions and log directories for **PostgreSQL**, **httpd / Apache**, and **PHP / PHP-FPM** upon connecting (or via **Scan Services**), with one-click navigation to each service's logs.
+- **Service Version & Log Scanner**: Automatically detects installed versions and log directories for **PostgreSQL**, **httpd / Apache**, **PHP / PHP-FPM**, **Nginx**, **MySQL / MariaDB**, **Redis**, and **Docker** upon connecting (or via **Scan Services**), with one-click navigation.
+- **systemd (`journalctl`) & Docker Logs**: Stream running `systemd` service units and Docker containers directly in log tabs.
+- **Bastion / Jump Host & `sudo` Mode**: Connect through an SSH bastion host via local port forwarding and optionally read restricted logs with `sudo -n`.
+- **Compressed `.gz` Archives, Time-Range Filter & Stack Trace Grouping**: Open `.gz` logs directly via `gzip -dc`, filter by `Last 15m` / `Last 1h` / `Today`, and keep multi-line stack traces grouped with their parent error.
+- **Pinned Favorites, Split View & Error Badges**: Pin favorite logs to auto-open on connect, view two log panes side-by-side, and monitor `ERR | WARN | INFO` counters with unread error badges on background tabs.
 - **SSH & SFTP Connectivity**: Connect using password authentication or SSH private keys (Ed25519, RSA, ECDSA) with optional passphrase.
 - **Saved Server Profiles**: Store server connection profiles locally in `~/.logs-reader/profiles.json` (passwords/passphrases are omitted unless "Remember password/passphrase locally" is checked).
 - **Remote File Browser (SFTP)**: Navigate remote directories (e.g., `/var/log`), inspect file sizes/permissions, open log tabs, or download raw files.
@@ -45,7 +49,7 @@ mvn test
 
 ### Build Windows Self-Contained App & Installer
 ```powershell
-.\scripts\package-windows.ps1 -Version "1.3.0"
+.\scripts\package-windows.ps1 -Version "1.4.0"
 ```
 
 ## Versioning & Releases
