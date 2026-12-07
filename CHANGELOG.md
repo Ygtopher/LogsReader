@@ -2,6 +2,12 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.6.0] - 2026-12-07
+
+### Added
+- **Windows Desktop Error Notifications**: Real-time system-tray toast alerts and chime when new `ERROR` lines arrive in live logs (with per-tab `Notify` toggle, 8s rate-limiting per source, and initial-load grace window).
+- **Stored Errors Drawer & Click-to-Jump**: `Store Errors` and `Errors (N)` panel toggles record `ERROR` lines per tab; clicking any stored error disables auto-scroll, scrolls directly to the line, and highlights it in the main log list.
+
 ## [1.5.5] - 2026-12-07
 
 ### Improved
