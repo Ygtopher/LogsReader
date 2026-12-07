@@ -29,6 +29,10 @@ class UpdateServiceTest {
                   "html_url": "https://github.com/Ygtopher/LogsReader/releases/tag/v1.2.0",
                   "assets": [
                     {
+                      "name": "LinuxLogsReader-1.2.0-app.zip",
+                      "browser_download_url": "https://example.com/LinuxLogsReader-1.2.0-app.zip"
+                    },
+                    {
                       "name": "LinuxLogsReader-1.2.0-win-x64.zip",
                       "browser_download_url": "https://example.com/LinuxLogsReader-1.2.0-win-x64.zip"
                     },
@@ -44,6 +48,7 @@ class UpdateServiceTest {
         assertNotNull(info);
         assertEquals("1.2.0", info.version());
         assertEquals("Added silent auto-updater", info.releaseNotes());
+        assertEquals("https://example.com/LinuxLogsReader-1.2.0-app.zip", info.appZipUrl());
         assertEquals("https://example.com/LinuxLogsReader-Setup-1.2.0.exe", info.setupExeUrl());
         assertEquals("https://example.com/LinuxLogsReader-1.2.0-win-x64.zip", info.portableZipUrl());
         assertTrue(info.hasDownloadableAsset());

@@ -68,5 +68,6 @@ jobs:
           body_path: release_notes.md
           generate_release_notes: false
           files: |
+            target/dist/LinuxLogsReader-${{ steps.ver.outputs.version }}-app.zip
             target/dist/LinuxLogsReader-${{ steps.ver.outputs.version }}-win-x64.zip
             target/installer/LinuxLogsReader-Setup-${{ steps.ver.outputs.version }}.exe

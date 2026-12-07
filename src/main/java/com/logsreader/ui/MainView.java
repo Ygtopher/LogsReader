@@ -522,13 +522,26 @@ public class MainView {
                 return;
             }
             checkUpdateBtn.setDisable(true);
-            checkUpdateBtn.setText("Updating...");
+            checkUpdateBtn.setText("Starting update...");
             executor.submit(() -> {
                 try {
-                    updateService.downloadAndApplyUpdate(release, () -> Platform.runLater(() -> {
-                        shutdown();
-                        Platform.exit();
-                    }));
+                    updateService.downloadAndApplyUpdate(
+                            release,
+                            (downloaded, total) -> Platform.runLater(() -> {
+                                double mbDown = downloaded / (1024.0 * 1024.0);
+                                if (total > 0) {
+                                    double mbTotal = total / (1024.0 * 1024.0);
+                                    int pct = (int) Math.min(100, (downloaded * 100) / total);
+                                    checkUpdateBtn.setText(String.format("Updating %.1f/%.1f MB (%d%%)", mbDown, mbTotal, pct));
+                                } else {
+                                    checkUpdateBtn.setText(String.format("Updating %.1f MB...", mbDown));
+                                }
+                            }),
+                            () -> Platform.runLater(() -> {
+                                shutdown();
+                                Platform.exit();
+                            })
+                    );
                 } catch (Exception ex) {
                     Platform.runLater(() -> {
                         checkUpdateBtn.setDisable(false);

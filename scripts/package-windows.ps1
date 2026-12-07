@@ -65,6 +65,10 @@ $ZipPath = Join-Path $DistDir "LinuxLogsReader-$Version-win-x64.zip"
 Write-Host "==> Creating portable ZIP: $ZipPath"
 Compress-Archive -Path $AppImageDir -DestinationPath $ZipPath -Force
 
+$AppZipPath = Join-Path $DistDir "LinuxLogsReader-$Version-app.zip"
+Write-Host "==> Creating fast app-only update ZIP: $AppZipPath"
+Compress-Archive -Path (Join-Path $AppImageDir "app") -DestinationPath $AppZipPath -Force
+
 $Iscc = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
 if (-not $Iscc) {
     $Candidates = @(
