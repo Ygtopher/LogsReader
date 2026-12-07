@@ -38,8 +38,9 @@ public class ServiceLogScanner {
                   PG_VER=$(postgres --version 2>/dev/null | head -n1 | grep -oE "[0-9]+(\\.[0-9]+)*" | head -n1)
                 fi
                 PG_MAJOR=$(echo "$PG_VER" | cut -d. -f1)
+                PG_MM=$(echo "$PG_VER" | cut -d. -f1,2)
                 PG_DIR=""
-                for d in "/var/log/postgresql" "/var/lib/pgsql/${PG_MAJOR}/data/log" "/var/lib/pgsql/data/log" "/var/log/pgsql"; do
+                for d in "/var/log/postgresql" "/var/lib/pgsql/${PG_MAJOR}/data/log" "/var/lib/pgsql/${PG_MAJOR}/data/pg_log" "/var/lib/pgsql/${PG_MM}/data/log" "/var/lib/pgsql/${PG_MM}/data/pg_log" "/var/lib/pgsql/data/log" "/var/lib/pgsql/data/pg_log" "/var/log/pgsql"; do
                   if [ -n "$d" ] && [ -d "$d" ]; then PG_DIR="$d"; break; fi
                 done
                 PG_FILES=""
