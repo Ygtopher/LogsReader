@@ -104,6 +104,10 @@ public class SshService implements AutoCloseable {
 
         Properties config = new Properties();
         config.put("StrictHostKeyChecking", "no");
+        config.put("server_host_key",
+                "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256,ssh-rsa,ssh-dss");
+        config.put("PubkeyAcceptedAlgorithms",
+                "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256,ssh-rsa,ssh-dss");
         config.put("PreferredAuthentications",
                 authType == AuthType.SSH_KEY
                         ? "publickey,keyboard-interactive,password"
