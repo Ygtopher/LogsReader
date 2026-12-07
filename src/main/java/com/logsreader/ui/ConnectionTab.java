@@ -180,6 +180,19 @@ public class ConnectionTab extends Tab {
         Label filesHeader = new Label("REMOTE FILES (SFTP)");
         filesHeader.getStyleClass().add("section-header");
 
+        Button hideFilesBtn = new Button("<<");
+        hideFilesBtn.setTooltip(new Tooltip("Minimize Remote Files panel"));
+        hideFilesBtn.setOnAction(e -> {
+            filesPanelToggle.setSelected(false);
+            setFilesPanelVisible(false);
+        });
+
+        javafx.scene.layout.Region filesHeaderSpacer = new javafx.scene.layout.Region();
+        HBox.setHgrow(filesHeaderSpacer, Priority.ALWAYS);
+        HBox filesHeaderRow = new HBox(6, filesHeader, filesHeaderSpacer, hideFilesBtn);
+        filesHeaderRow.setAlignment(Pos.CENTER_LEFT);
+        filesHeaderRow.setPadding(new Insets(4, 8, 2, 0));
+
         backBtn = new Button("< Back");
         backBtn.setDisable(true);
         backBtn.setTooltip(new Tooltip("Go back to previous directory"));
@@ -230,7 +243,7 @@ public class ConnectionTab extends Tab {
         HBox fileActions = new HBox(6, openTabBtn, downloadBtn);
         fileActions.setPadding(new Insets(6, 8, 8, 8));
 
-        filePane = new VBox(filesHeader, filesNavBar, fileListView, fileActions);
+        filePane = new VBox(filesHeaderRow, filesNavBar, fileListView, fileActions);
         filePane.getStyleClass().add("sidebar-pane");
 
         primaryLogsTabPane = new TabPane();

@@ -188,6 +188,19 @@ public class MainView {
         Label profilesHeader = new Label("SERVER PROFILES");
         profilesHeader.getStyleClass().add("section-header");
 
+        Button hideProfilesBtn = new Button("<<");
+        hideProfilesBtn.setTooltip(new Tooltip("Minimize Server Profiles panel"));
+        hideProfilesBtn.setOnAction(e -> {
+            toggleProfilesBtn.setSelected(false);
+            setProfilesSidebarVisible(false);
+        });
+
+        Region headerSpacer = new Region();
+        HBox.setHgrow(headerSpacer, Priority.ALWAYS);
+        HBox headerRow = new HBox(6, profilesHeader, headerSpacer, hideProfilesBtn);
+        headerRow.setAlignment(Pos.CENTER_LEFT);
+        headerRow.setPadding(new Insets(4, 8, 2, 0));
+
         profileSearchField = new TextField();
         profileSearchField.setPromptText("Search name, host, user...");
         profileSearchField.textProperty().addListener((obs, o, n) -> rebuildProfileTree());
@@ -244,7 +257,7 @@ public class MainView {
         HBox profileActions = new HBox(5, addProfileBtn, editProfileBtn, starBtn, deleteProfileBtn);
         profileActions.setPadding(new Insets(6, 8, 8, 8));
 
-        VBox sidebar = new VBox(profilesHeader, searchBox, profileTreeView, profileActions);
+        VBox sidebar = new VBox(headerRow, searchBox, profileTreeView, profileActions);
         sidebar.setMinWidth(250);
         sidebar.getStyleClass().add("sidebar-pane");
         return sidebar;
