@@ -2,6 +2,16 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.4] - 2026-12-07
+
+### Added
+- **Custom & Infinity Line Counts**: Made the `Lines:` box editable so any line count can be entered, and added `All (Infinity)` streaming (`tail -n +1 -F`, `journalctl --no-tail -f`, `docker logs -f`) with dynamic/unlimited buffering.
+- **Expand All / Collapse All**: Added `Expand All` and `Collapse All` buttons in the Global Error Inbox header.
+
+### Fixed
+- **Legacy SSH Algorithm Negotiation**: Added `ssh-rsa` and `ssh-dss` fallback algorithms in `SshService` for older Linux servers.
+- **Error Dropdown Disclosure Arrow**: Fixed double-toggle when clicking the `TreeView` disclosure arrow on grouped `[xN]` errors.
+
 ## [1.7.3] - 2026-12-07
 
 ### Improved
