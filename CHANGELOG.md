@@ -2,6 +2,17 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.5.2] - 2026-12-07
+
+### Added
+- Added **Profiles** and **Files** toolbar toggle buttons to minimize and restore the Server Profiles and Remote Files sidebars for full-width log viewing.
+
+### Improved
+- Fast in-app updates via `LinuxLogsReader-<version>-app.zip` (~8 MB app-only payload instead of full 42 MB runtime installer), with real-time MB/percentage download progress and WMI process-exit detection.
+
+### Fixed
+- PHP log scanner now checks PHP-FPM pool configs (`/etc/php-fpm.d/*.conf`), Remi SCL paths (`/var/opt/remi/php*/log/php-fpm`), and falls back to Apache's log directory (`/var/log/httpd` or `/var/log/apache2`) for `mod_php` setups.
+
 ## [1.5.1] - 2026-12-07
 
 ### Fixed
