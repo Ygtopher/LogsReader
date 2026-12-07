@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.5.3] - 2026-12-07
+
+### Fixed
+- Fixed an unescaped single quote in `ServiceLogScanner` that broke the remote `sh -c` service scan script in `v1.5.2` and caused the Services bar to appear empty.
+
 ## [1.5.2] - 2026-12-07
 
 ### Added
