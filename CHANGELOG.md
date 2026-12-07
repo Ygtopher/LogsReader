@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.2] - 2026-12-07
+
+### Added
+- **Multi-Line Log Selection & Copy**: Enabled `Shift+Click` / `Ctrl+Click` / `Ctrl+A` multi-line selection, `Ctrl+C` clipboard copy, right-click context menu (Copy Selected, Copy with Line Numbers, Copy All Visible, Select All), and a **Copy** toolbar button in `LogViewerTab`.
+
 ## [1.7.1] - 2026-12-07
 
 ### Improved
