@@ -12,7 +12,7 @@ Created by **Nsengiyumva christophe**.
 - **systemd (`journalctl`) & Docker Logs**: Stream running `systemd` service units and Docker containers directly in log tabs.
 - **Bastion / Jump Host & `sudo` Mode**: Connect through an SSH bastion host via local port forwarding and optionally read restricted logs with `sudo -n`.
 - **Compressed `.gz` Archives, Time-Range Filter & Stack Trace Grouping**: Open `.gz` logs directly via `gzip -dc`, filter by `Last 15m` / `Last 1h` / `Today`, and keep multi-line stack traces grouped with their parent error.
-- **Error Notifications & Stored Errors Drawer**: Native Windows system-tray notifications when new `ERROR` lines arrive (`Notify` toggle, rate-limited), plus a `Store Errors` / `Errors (N)` drawer where clicking any stored error jumps directly to that line in the log viewer.
+- **Global Error Inbox & Smart Notifications**: Native Windows system-tray alerts (click toast to jump straight to the error), `DND` / Quiet Mode, custom alert keywords, deduplicated `[xN]` error grouping persisted to `~/.logs-reader/error-history.json`, and per-tab `Errors (N)` click-to-jump navigation.
 - **SSH & SFTP Connectivity**: Connect using password authentication or SSH private keys (Ed25519, RSA, ECDSA) with optional passphrase.
 - **Saved Server Profiles & Quick Navigation**: Store server profiles locally in `~/.logs-reader/profiles.json` with collapsible environment groups (`PROD`, `STAGING`, `DEV` badges), real-time search, starred favorites, recent-connection sorting, and a `Ctrl+K` keyboard quick-switcher.
 - **Remote File Browser (SFTP)**: Navigate remote directories (e.g., `/var/log`), inspect file sizes/permissions, open log tabs, or download raw files.
@@ -49,7 +49,7 @@ mvn test
 
 ### Build Windows Self-Contained App & Installer
 ```powershell
-.\scripts\package-windows.ps1 -Version "1.6.0"
+.\scripts\package-windows.ps1 -Version "1.7.0"
 ```
 
 ## Versioning & Releases
