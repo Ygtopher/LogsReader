@@ -35,6 +35,9 @@ import javafx.stage.FileChooser;
 import javafx.stage.Window;
 
 import java.io.File;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
@@ -52,8 +55,12 @@ public class ConnectionTab extends Tab {
     private final ObservableList<RemoteFileItem> remoteFiles = FXCollections.observableArrayList();
 
     private String currentRemoteDir;
+    private final Deque<String> backHistory = new ArrayDeque<>();
+    private final Deque<String> forwardHistory = new ArrayDeque<>();
     private Label statusBadge;
     private Button reconnectBtn;
+    private Button backBtn;
+    private Button forwardBtn;
     private Button scanServicesBtn;
     private Button systemdBtn;
     private Button dockerBtn;
@@ -173,6 +180,24 @@ public class ConnectionTab extends Tab {
         Label filesHeader = new Label("REMOTE FILES (SFTP)");
         filesHeader.getStyleClass().add("section-header");
 
+        backBtn = new Button("< Back");
+        backBtn.setDisable(true);
+        backBtn.setTooltip(new Tooltip("Go back to previous directory"));
+        backBtn.setOnAction(e -> navigateBack());
+
+        forwardBtn = new Button("Forward >");
+        forwardBtn.setDisable(true);
+        forwardBtn.setTooltip(new Tooltip("Go forward to next directory"));
+        forwardBtn.setOnAction(e -> navigateForward());
+
+        Button filesUpBtn = new Button("Up");
+        filesUpBtn.setTooltip(new Tooltip("Go to parent directory"));
+        filesUpBtn.setOnAction(e -> navigateUp());
+
+        HBox filesNavBar = new HBox(6, backBtn, forwardBtn, filesUpBtn);
+        filesNavBar.setAlignment(Pos.CENTER_LEFT);
+        filesNavBar.setPadding(new Insets(0, 8, 6, 8));
+
         fileListView = new ListView<>(remoteFiles);
         fileListView.setCellFactory(lv -> new ListCell<>() {
             @Override
@@ -205,7 +230,7 @@ public class ConnectionTab extends Tab {
         HBox fileActions = new HBox(6, openTabBtn, downloadBtn);
         fileActions.setPadding(new Insets(6, 8, 8, 8));
 
-        filePane = new VBox(filesHeader, fileListView, fileActions);
+        filePane = new VBox(filesHeader, filesNavBar, fileListView, fileActions);
         filePane.getStyleClass().add("sidebar-pane");
 
         primaryLogsTabPane = new TabPane();
@@ -298,7 +323,7 @@ public class ConnectionTab extends Tab {
                 List<RemoteFileItem> items = sshService.listDirectory(currentRemoteDir);
                 Platform.runLater(() -> {
                     pathField.setText(currentRemoteDir);
-                    remoteFiles.setAll(items);
+                    updateRemoteFilesList(currentRemoteDir, items);
                     setBadge("Connected: " + profile.getUsername() + "@" + profile.getHost(), "status-badge-connected");
                     reconnectBtn.setText("Disconnect");
                     reconnectBtn.getStyleClass().setAll("button", "danger-button");
@@ -454,19 +479,29 @@ public class ConnectionTab extends Tab {
     }
 
     private void navigateToDirectory(String targetDir) {
+        navigateToDirectory(targetDir, true);
+    }
+
+    private void navigateToDirectory(String targetDir, boolean recordHistory) {
         if (!sshService.isConnected()) {
             messageLabel.setText("Not connected.");
             return;
         }
         String cleanDir = (targetDir == null || targetDir.isBlank()) ? "/" : targetDir;
+        String previousDir = currentRemoteDir;
         messageLabel.setText("Listing " + cleanDir + "...");
         executor.submit(() -> {
             try {
                 List<RemoteFileItem> items = sshService.listDirectory(cleanDir);
                 Platform.runLater(() -> {
+                    if (recordHistory && previousDir != null && !previousDir.equals(cleanDir)) {
+                        backHistory.push(previousDir);
+                        forwardHistory.clear();
+                    }
                     currentRemoteDir = cleanDir;
                     pathField.setText(cleanDir);
-                    remoteFiles.setAll(items);
+                    updateRemoteFilesList(cleanDir, items);
+                    updateHistoryButtons();
                     messageLabel.setText("Loaded " + items.size() + " items from " + cleanDir);
                 });
             } catch (Exception ex) {
@@ -481,16 +516,61 @@ public class ConnectionTab extends Tab {
         });
     }
 
+    private void navigateBack() {
+        if (backHistory.isEmpty()) {
+            return;
+        }
+        String prev = backHistory.pop();
+        if (currentRemoteDir != null) {
+            forwardHistory.push(currentRemoteDir);
+        }
+        updateHistoryButtons();
+        navigateToDirectory(prev, false);
+    }
+
+    private void navigateForward() {
+        if (forwardHistory.isEmpty()) {
+            return;
+        }
+        String next = forwardHistory.pop();
+        if (currentRemoteDir != null) {
+            backHistory.push(currentRemoteDir);
+        }
+        updateHistoryButtons();
+        navigateToDirectory(next, false);
+    }
+
+    private void updateHistoryButtons() {
+        if (backBtn != null) {
+            backBtn.setDisable(backHistory.isEmpty());
+        }
+        if (forwardBtn != null) {
+            forwardBtn.setDisable(forwardHistory.isEmpty());
+        }
+    }
+
+    private void updateRemoteFilesList(String dir, List<RemoteFileItem> items) {
+        List<RemoteFileItem> display = new ArrayList<>(items.size() + 1);
+        if (!"/".equals(dir) && dir != null && !dir.isBlank()) {
+            display.add(new RemoteFileItem("..", parentDirectoryOf(dir), true, 0, 0, ""));
+        }
+        display.addAll(items);
+        remoteFiles.setAll(display);
+    }
+
     private void navigateUp() {
         if ("/".equals(currentRemoteDir) || currentRemoteDir.isBlank()) {
             return;
         }
-        String trimmed = currentRemoteDir.endsWith("/")
-                ? currentRemoteDir.substring(0, currentRemoteDir.length() - 1)
-                : currentRemoteDir;
+        navigateToDirectory(parentDirectoryOf(currentRemoteDir), true);
+    }
+
+    private static String parentDirectoryOf(String dir) {
+        String trimmed = dir.endsWith("/") && dir.length() > 1
+                ? dir.substring(0, dir.length() - 1)
+                : dir;
         int idx = trimmed.lastIndexOf('/');
-        String parent = idx <= 0 ? "/" : trimmed.substring(0, idx);
-        navigateToDirectory(parent);
+        return idx <= 0 ? "/" : trimmed.substring(0, idx);
     }
 
     private void openSelectedRemoteItem() {
