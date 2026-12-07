@@ -75,6 +75,9 @@ public class MainView {
     private ComboBox<String> groupFilterBox;
     private ToggleButton favoritesOnlyBtn;
     private TreeView<Object> profileTreeView;
+    private SplitPane mainSplitPane;
+    private VBox profilesSidebar;
+    private ToggleButton toggleProfilesBtn;
     private TabPane connectionsTabPane;
     private Label emptyConnectionsLabel;
     private Button checkUpdateBtn;
@@ -124,6 +127,11 @@ public class MainView {
         Label appTitle = new Label("Linux Logs Reader v" + AppVersion.getCurrentVersion());
         appTitle.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
 
+        toggleProfilesBtn = new ToggleButton("Profiles");
+        toggleProfilesBtn.setSelected(true);
+        toggleProfilesBtn.setTooltip(new Tooltip("Show or minimize the Server Profiles sidebar"));
+        toggleProfilesBtn.setOnAction(e -> setProfilesSidebarVisible(toggleProfilesBtn.isSelected()));
+
         Button connectNewBtn = new Button("Connect (New Tab)");
         connectNewBtn.getStyleClass().add("primary-button");
         connectNewBtn.setOnAction(e -> openSelectedProfileInNewTab());
@@ -140,14 +148,14 @@ public class MainView {
         themeToggleBtn = new Button("Light Mode");
         themeToggleBtn.setOnAction(e -> toggleTheme());
 
-        HBox toolbar = new HBox(10, appTitle, connectNewBtn, quickSwitchBtn, spacer, checkUpdateBtn, themeToggleBtn);
+        HBox toolbar = new HBox(10, appTitle, toggleProfilesBtn, connectNewBtn, quickSwitchBtn, spacer, checkUpdateBtn, themeToggleBtn);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("toolbar-bar");
         return toolbar;
     }
 
     private SplitPane buildMainSplitPane() {
-        VBox sidebar = buildProfilesSidebar();
+        profilesSidebar = buildProfilesSidebar();
 
         connectionsTabPane = new TabPane();
         connectionsTabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
@@ -159,10 +167,21 @@ public class MainView {
 
         StackPane connectionsArea = new StackPane(connectionsTabPane, emptyConnectionsLabel);
 
-        SplitPane splitPane = new SplitPane(sidebar, connectionsArea);
-        splitPane.setOrientation(Orientation.HORIZONTAL);
-        splitPane.setDividerPositions(0.27);
-        return splitPane;
+        mainSplitPane = new SplitPane(profilesSidebar, connectionsArea);
+        mainSplitPane.setOrientation(Orientation.HORIZONTAL);
+        mainSplitPane.setDividerPositions(0.27);
+        return mainSplitPane;
+    }
+
+    private void setProfilesSidebarVisible(boolean visible) {
+        if (visible) {
+            if (!mainSplitPane.getItems().contains(profilesSidebar)) {
+                mainSplitPane.getItems().add(0, profilesSidebar);
+                mainSplitPane.setDividerPositions(0.27);
+            }
+        } else {
+            mainSplitPane.getItems().remove(profilesSidebar);
+        }
     }
 
     private VBox buildProfilesSidebar() {

@@ -57,9 +57,12 @@ public class ConnectionTab extends Tab {
     private Button scanServicesBtn;
     private Button systemdBtn;
     private Button dockerBtn;
+    private ToggleButton filesPanelToggle;
     private ToggleButton splitViewToggle;
     private HBox servicesBar;
     private TextField pathField;
+    private SplitPane mainSplitPane;
+    private VBox filePane;
     private ListView<RemoteFileItem> fileListView;
     private SplitPane logsSplitPane;
     private TabPane primaryLogsTabPane;
@@ -150,8 +153,13 @@ public class ConnectionTab extends Tab {
         splitViewToggle.setTooltip(new Tooltip("Show two log tab panes side-by-side"));
         splitViewToggle.setOnAction(e -> updateSplitView());
 
+        filesPanelToggle = new ToggleButton("Files");
+        filesPanelToggle.setSelected(true);
+        filesPanelToggle.setTooltip(new Tooltip("Show or minimize the Remote Files (SFTP) panel"));
+        filesPanelToggle.setOnAction(e -> setFilesPanelVisible(filesPanelToggle.isSelected()));
+
         HBox topBar = new HBox(6, statusBadge, reconnectBtn, new Label("Path:"), pathField,
-                upBtn, goBtn, refreshBtn, scanServicesBtn, systemdBtn, dockerBtn, splitViewToggle);
+                upBtn, goBtn, refreshBtn, scanServicesBtn, systemdBtn, dockerBtn, filesPanelToggle, splitViewToggle);
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.getStyleClass().add("toolbar-bar");
 
@@ -197,7 +205,7 @@ public class ConnectionTab extends Tab {
         HBox fileActions = new HBox(6, openTabBtn, downloadBtn);
         fileActions.setPadding(new Insets(6, 8, 8, 8));
 
-        VBox filePane = new VBox(filesHeader, fileListView, fileActions);
+        filePane = new VBox(filesHeader, fileListView, fileActions);
         filePane.getStyleClass().add("sidebar-pane");
 
         primaryLogsTabPane = new TabPane();
@@ -217,9 +225,9 @@ public class ConnectionTab extends Tab {
 
         StackPane logsArea = new StackPane(logsSplitPane, emptyLogsPlaceholder);
 
-        SplitPane splitPane = new SplitPane(filePane, logsArea);
-        splitPane.setOrientation(Orientation.HORIZONTAL);
-        splitPane.setDividerPositions(0.25);
+        mainSplitPane = new SplitPane(filePane, logsArea);
+        mainSplitPane.setOrientation(Orientation.HORIZONTAL);
+        mainSplitPane.setDividerPositions(0.25);
 
         messageLabel = new Label("Connecting to " + profile.getHost() + "...");
         HBox statusBar = new HBox(messageLabel);
@@ -227,9 +235,20 @@ public class ConnectionTab extends Tab {
 
         BorderPane container = new BorderPane();
         container.setTop(headerBox);
-        container.setCenter(splitPane);
+        container.setCenter(mainSplitPane);
         container.setBottom(statusBar);
         return container;
+    }
+
+    private void setFilesPanelVisible(boolean visible) {
+        if (visible) {
+            if (!mainSplitPane.getItems().contains(filePane)) {
+                mainSplitPane.getItems().add(0, filePane);
+                mainSplitPane.setDividerPositions(0.25);
+            }
+        } else {
+            mainSplitPane.getItems().remove(filePane);
+        }
     }
 
     private void updateEmptyPlaceholder() {
