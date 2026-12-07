@@ -87,7 +87,7 @@ public class ServiceLogScanner {
                   fi
                 fi
                 if [ -z "$PHP_DIR" ]; then
-                  FPM_LOG=$(grep -hE "^[[:space:]]*(php_admin_value\\[error_log\\]|error_log)[[:space:]]*=" /etc/php-fpm.conf /etc/php-fpm.d/*.conf /etc/opt/remi/*/php-fpm.conf /etc/opt/remi/*/php-fpm.d/*.conf 2>/dev/null | head -n1 | sed "s/.*=[[:space:]]*//" | tr -d "\\"' ")
+                  FPM_LOG=$(grep -hE "^[[:space:]]*(php_admin_value\\[error_log\\]|error_log)[[:space:]]*=" /etc/php-fpm.conf /etc/php-fpm.d/*.conf /etc/opt/remi/*/php-fpm.conf /etc/opt/remi/*/php-fpm.d/*.conf 2>/dev/null | head -n1 | sed "s/.*=[[:space:]]*//" | tr -d "\\047\\" ")
                   if [ -n "$FPM_LOG" ] && [ "$FPM_LOG" != "syslog" ] && [ -f "$FPM_LOG" ]; then
                     PHP_DIR=$(dirname "$FPM_LOG")
                     PHP_FILES=$(basename "$FPM_LOG")

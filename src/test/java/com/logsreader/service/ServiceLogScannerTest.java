@@ -66,4 +66,11 @@ class ServiceLogScannerTest {
         assertEquals("", services.get(0).logDirectory());
         assertTrue(services.get(0).logFiles().isEmpty());
     }
+
+    @Test
+    void scanScriptHasNoEmbeddedSingleQuotes() {
+        String script = ServiceLogScanner.buildScanScript().trim();
+        long singleQuoteCount = script.chars().filter(ch -> ch == '\'').count();
+        assertEquals(2, singleQuoteCount, "sh -c '...' must only contain opening and closing single quotes");
+    }
 }
