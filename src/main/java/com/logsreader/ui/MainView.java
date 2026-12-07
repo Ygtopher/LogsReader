@@ -51,11 +51,13 @@ import javafx.stage.Window;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -93,6 +95,7 @@ public class MainView {
     private ToggleButton maximizeErrorsBtn;
     private ToggleButton dndToggleBtn;
     private VBox globalErrorsPane;
+    private TreeView<Object> globalErrorsTreeView;
     private TabPane connectionsTabPane;
     private Label emptyConnectionsLabel;
     private Button checkUpdateBtn;
@@ -102,8 +105,12 @@ public class MainView {
         buildUi();
         loadProfiles();
         notificationService.setOnNotificationClick(target -> jumpToErrorTarget(target.connectionId(), target.sourceKey(), target.lineNumber()));
-        errorInboxService.getEntries().addListener((ListChangeListener<ErrorEntry>) c -> updateGlobalErrorsBadge());
+        errorInboxService.getEntries().addListener((ListChangeListener<ErrorEntry>) c -> {
+            updateGlobalErrorsBadge();
+            rebuildGlobalErrorsTree();
+        });
         updateGlobalErrorsBadge();
+        rebuildGlobalErrorsTree();
         checkForUpdatesInBackground(false);
     }
 
@@ -625,8 +632,11 @@ public class MainView {
         });
     }
 
+    private record OccurrenceNode(ErrorEntry parent, ErrorEntry.ErrorOccurrence occurrence) {
+    }
+
     private VBox buildGlobalErrorsPane() {
-        Label header = new Label("GLOBAL ERROR INBOX (grouped & persisted - click any row to jump to the log)");
+        Label header = new Label("GLOBAL ERROR INBOX (click [xN] to expand occurrences, or click any error to jump)");
         header.getStyleClass().add("section-header");
 
         Button exportBtn = new Button("Export Report");
@@ -651,46 +661,105 @@ public class MainView {
         headerRow.setAlignment(Pos.CENTER_LEFT);
         headerRow.setPadding(new Insets(4, 12, 4, 12));
 
-        ListView<ErrorEntry> listView = new ListView<>(errorInboxService.getEntries());
-        listView.setPrefHeight(170);
-        listView.getStyleClass().add("log-list");
-        VBox.setVgrow(listView, Priority.ALWAYS);
-        listView.setCellFactory(lv -> new ListCell<>() {
+        globalErrorsTreeView = new TreeView<>();
+        globalErrorsTreeView.setShowRoot(false);
+        globalErrorsTreeView.setPrefHeight(170);
+        globalErrorsTreeView.getStyleClass().add("log-list");
+        VBox.setVgrow(globalErrorsTreeView, Priority.ALWAYS);
+        globalErrorsTreeView.setCellFactory(tv -> new TreeCell<>() {
             @Override
-            protected void updateItem(ErrorEntry item, boolean empty) {
+            protected void updateItem(Object item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
                     setGraphic(null);
-                } else {
-                    Label countLbl = new Label("[x" + item.getCount() + "]");
+                } else if (item instanceof ErrorEntry entry) {
+                    String badgeText = entry.getCount() > 1 ? "[x" + entry.getCount() + "]" : "[1]";
+                    Label countLbl = new Label(badgeText);
                     countLbl.getStyleClass().add("log-error");
                     countLbl.setStyle("-fx-font-weight: bold;");
 
-                    Label metaLbl = new Label(item.getServerLabel() + " | " + item.getSourceLabel()
-                            + " (line " + item.getLatestLineNumber() + ") | " + item.formattedLastSeen());
+                    Label metaLbl = new Label(entry.getServerLabel() + " | " + entry.getSourceLabel()
+                            + " (latest line " + entry.getLatestLineNumber() + ") | " + entry.formattedLastSeen());
                     metaLbl.setStyle("-fx-opacity: 0.75;");
 
-                    Label msgLbl = new Label(item.getSampleMessage());
+                    Label msgLbl = new Label(entry.getSampleMessage());
                     msgLbl.getStyleClass().add("log-error");
 
                     HBox row = new HBox(8, countLbl, metaLbl, msgLbl);
                     row.setAlignment(Pos.CENTER_LEFT);
                     setGraphic(row);
+                    setText(null);
+                } else if (item instanceof OccurrenceNode occNode) {
+                    ErrorEntry.ErrorOccurrence occ = occNode.occurrence();
+                    Label lineLbl = new Label("Line " + occ.lineNumber());
+                    lineLbl.getStyleClass().add("log-line-num");
+                    lineLbl.setStyle("-fx-font-weight: bold;");
+
+                    Label timeLbl = new Label(occ.formattedTime());
+                    timeLbl.setStyle("-fx-opacity: 0.75;");
+
+                    Label msgLbl = new Label(occ.rawMessage());
+                    msgLbl.getStyleClass().add("log-error");
+
+                    HBox row = new HBox(8, lineLbl, timeLbl, msgLbl);
+                    row.setAlignment(Pos.CENTER_LEFT);
+                    setGraphic(row);
+                    setText(null);
                 }
             }
         });
-        listView.setOnMouseClicked(e -> {
-            ErrorEntry selected = listView.getSelectionModel().getSelectedItem();
-            if (selected != null) {
-                jumpToErrorTarget(selected.getConnectionId(), selected.getSourceKey(), selected.getLatestLineNumber());
+        globalErrorsTreeView.setOnMouseClicked(e -> {
+            TreeItem<Object> selectedItem = globalErrorsTreeView.getSelectionModel().getSelectedItem();
+            if (selectedItem == null) {
+                return;
+            }
+            Object val = selectedItem.getValue();
+            if (val instanceof ErrorEntry entry) {
+                if (entry.getOccurrences().size() > 1) {
+                    selectedItem.setExpanded(!selectedItem.isExpanded());
+                } else {
+                    jumpToErrorTarget(entry.getConnectionId(), entry.getSourceKey(), entry.getLatestLineNumber());
+                }
+            } else if (val instanceof OccurrenceNode occNode) {
+                ErrorEntry parent = occNode.parent();
+                jumpToErrorTarget(parent.getConnectionId(), parent.getSourceKey(), occNode.occurrence().lineNumber());
             }
         });
 
-        VBox box = new VBox(headerRow, listView);
+        VBox box = new VBox(headerRow, globalErrorsTreeView);
         box.getStyleClass().add("status-bar");
         box.setPadding(new Insets(0));
         return box;
+    }
+
+    private void rebuildGlobalErrorsTree() {
+        if (globalErrorsTreeView == null) {
+            return;
+        }
+        Set<String> expandedKeys = new HashSet<>();
+        if (globalErrorsTreeView.getRoot() != null) {
+            for (TreeItem<Object> child : globalErrorsTreeView.getRoot().getChildren()) {
+                if (child.isExpanded() && child.getValue() instanceof ErrorEntry e) {
+                    expandedKeys.add(e.getServerLabel() + "|" + e.getSourceKey() + "|" + e.getFingerprint());
+                }
+            }
+        }
+
+        TreeItem<Object> rootItem = new TreeItem<>("ROOT");
+        for (ErrorEntry entry : errorInboxService.getEntries()) {
+            TreeItem<Object> entryNode = new TreeItem<>(entry);
+            List<ErrorEntry.ErrorOccurrence> occs = entry.getOccurrences();
+            if (occs.size() > 1) {
+                for (ErrorEntry.ErrorOccurrence occ : occs) {
+                    entryNode.getChildren().add(new TreeItem<>(new OccurrenceNode(entry, occ)));
+                }
+                String key = entry.getServerLabel() + "|" + entry.getSourceKey() + "|" + entry.getFingerprint();
+                entryNode.setExpanded(expandedKeys.contains(key));
+            }
+            rootItem.getChildren().add(entryNode);
+        }
+        globalErrorsTreeView.setRoot(rootItem);
     }
 
     private void setGlobalErrorsVisible(boolean visible) {

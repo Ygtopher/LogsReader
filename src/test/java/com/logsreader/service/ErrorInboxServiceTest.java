@@ -34,6 +34,9 @@ class ErrorInboxServiceTest {
         ErrorEntry grouped = inbox.getEntries().get(0);
         assertEquals(2, grouped.getCount());
         assertEquals(25, grouped.getLatestLineNumber());
+        assertEquals(2, grouped.getOccurrences().size());
+        assertEquals(25, grouped.getOccurrences().get(0).lineNumber());
+        assertEquals(10, grouped.getOccurrences().get(1).lineNumber());
 
         inbox.saveToDisk();
 

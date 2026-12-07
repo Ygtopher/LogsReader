@@ -3,13 +3,22 @@ package com.logsreader.model;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Deduplicated, grouped error record persisted across sessions and shown in the Global Error Inbox.
  */
 public class ErrorEntry {
+    private static final int MAX_STORED_OCCURRENCES = 100;
     private static final DateTimeFormatter TIME_FMT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
+
+    public record ErrorOccurrence(long lineNumber, long timestampMillis, String rawMessage) {
+        public String formattedTime() {
+            return timestampMillis > 0 ? TIME_FMT.format(Instant.ofEpochMilli(timestampMillis)) : "";
+        }
+    }
 
     private String serverLabel;
     private String connectionId;
@@ -21,6 +30,7 @@ public class ErrorEntry {
     private int count;
     private long firstSeenEpochMillis;
     private long lastSeenEpochMillis;
+    private List<ErrorOccurrence> occurrences = new ArrayList<>();
 
     public ErrorEntry() {
     }
@@ -45,6 +55,7 @@ public class ErrorEntry {
         this.count = 1;
         this.firstSeenEpochMillis = timestampMillis;
         this.lastSeenEpochMillis = timestampMillis;
+        this.occurrences.add(new ErrorOccurrence(latestLineNumber, timestampMillis, sampleMessage));
     }
 
     public void recordOccurrence(String newSample, long lineNumber, long timestampMillis, String activeConnectionId) {
@@ -53,6 +64,20 @@ public class ErrorEntry {
         this.latestLineNumber = lineNumber;
         this.lastSeenEpochMillis = timestampMillis;
         this.connectionId = activeConnectionId;
+        if (this.occurrences == null) {
+            this.occurrences = new ArrayList<>();
+        }
+        this.occurrences.add(0, new ErrorOccurrence(lineNumber, timestampMillis, newSample));
+        if (this.occurrences.size() > MAX_STORED_OCCURRENCES) {
+            this.occurrences.subList(MAX_STORED_OCCURRENCES, this.occurrences.size()).clear();
+        }
+    }
+
+    public List<ErrorOccurrence> getOccurrences() {
+        if (occurrences == null || occurrences.isEmpty()) {
+            return List.of(new ErrorOccurrence(latestLineNumber, lastSeenEpochMillis, getSampleMessage()));
+        }
+        return occurrences;
     }
 
     public String formattedLastSeen() {
