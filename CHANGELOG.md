@@ -2,6 +2,14 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.0] - 2026-12-07
+
+### Added
+- **Global Error Inbox & Persistence**: Aggregated **Errors (N)** drawer across all open servers and log tabs, persisted to `~/.logs-reader/error-history.json`, with Markdown **Export Report**.
+- **Error Deduplication & Grouping**: Groups repeated identical errors into a single entry with `[xN]` occurrence counter and First/Last seen timestamps.
+- **Click-to-Jump Notifications**: Clicking a Windows desktop toast notification brings the app to front and jumps straight to the matching server, log tab, and line.
+- **Custom Alert Rules & Quiet Mode**: Added **DND** toggle and **Alerts** dialog for custom keywords, `WARN` alerts, sound chime, and suppressing toasts when already viewing the active log tab.
+
 ## [1.6.0] - 2026-12-07
 
 ### Added
