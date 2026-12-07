@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.3] - 2026-12-07
+
+### Improved
+- **Expandable Error Occurrences Dropdown**: Clicking a repeated `[xN]` error in the Global Error Inbox now expands a dropdown listing every individual occurrence (line number, timestamp, and message); clicking any occurrence jumps directly to that exact line.
+
 ## [1.7.2] - 2026-12-07
 
 ### Added
