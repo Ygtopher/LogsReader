@@ -642,6 +642,14 @@ public class MainView {
         Button exportBtn = new Button("Export Report");
         exportBtn.setOnAction(e -> exportGlobalErrorReport());
 
+        Button expandAllBtn = new Button("Expand All");
+        expandAllBtn.setTooltip(new Tooltip("Expand all grouped [xN] error occurrences"));
+        expandAllBtn.setOnAction(e -> setAllErrorGroupsExpanded(true));
+
+        Button collapseAllBtn = new Button("Collapse All");
+        collapseAllBtn.setTooltip(new Tooltip("Collapse all grouped error occurrences"));
+        collapseAllBtn.setOnAction(e -> setAllErrorGroupsExpanded(false));
+
         Button clearBtn = new Button("Clear All");
         clearBtn.setOnAction(e -> errorInboxService.clear());
 
@@ -657,7 +665,7 @@ public class MainView {
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox headerRow = new HBox(8, header, spacer, exportBtn, clearBtn, maximizeErrorsBtn, closeBtn);
+        HBox headerRow = new HBox(8, header, spacer, expandAllBtn, collapseAllBtn, exportBtn, clearBtn, maximizeErrorsBtn, closeBtn);
         headerRow.setAlignment(Pos.CENTER_LEFT);
         headerRow.setPadding(new Insets(4, 12, 4, 12));
 
@@ -710,6 +718,9 @@ public class MainView {
             }
         });
         globalErrorsTreeView.setOnMouseClicked(e -> {
+            if (isClickOnDisclosureArrow(e.getTarget())) {
+                return;
+            }
             TreeItem<Object> selectedItem = globalErrorsTreeView.getSelectionModel().getSelectedItem();
             if (selectedItem == null) {
                 return;
@@ -731,6 +742,31 @@ public class MainView {
         box.getStyleClass().add("status-bar");
         box.setPadding(new Insets(0));
         return box;
+    }
+
+    private void setAllErrorGroupsExpanded(boolean expanded) {
+        if (globalErrorsTreeView == null || globalErrorsTreeView.getRoot() == null) {
+            return;
+        }
+        for (TreeItem<Object> child : globalErrorsTreeView.getRoot().getChildren()) {
+            if (!child.getChildren().isEmpty()) {
+                child.setExpanded(expanded);
+            }
+        }
+    }
+
+    private static boolean isClickOnDisclosureArrow(Object target) {
+        if (!(target instanceof javafx.scene.Node node)) {
+            return false;
+        }
+        javafx.scene.Node cur = node;
+        while (cur != null) {
+            if (cur.getStyleClass().contains("tree-disclosure-node")) {
+                return true;
+            }
+            cur = cur.getParent();
+        }
+        return false;
     }
 
     private void rebuildGlobalErrorsTree() {
