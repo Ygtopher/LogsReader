@@ -68,6 +68,7 @@ public class LogViewerTab extends Tab {
     private final LogFilter logFilter = new LogFilter();
 
     private final ObservableList<LogLine> allLogLines = FXCollections.observableArrayList();
+    private final ObservableList<LogLine> storedErrors = FXCollections.observableArrayList();
     private final Set<Long> visibleLineNumbers = new HashSet<>();
     private final FilteredList<LogLine> filteredLogLines = new FilteredList<>(allLogLines, this::shouldShowLine);
     private final ConcurrentLinkedQueue<String> incomingQueue = new ConcurrentLinkedQueue<>();
@@ -89,6 +90,10 @@ public class LogViewerTab extends Tab {
     private ToggleButton pauseResumeBtn;
     private CheckBox autoScrollCheck;
     private ToggleButton notifyBtn;
+    private ToggleButton storeErrorsBtn;
+    private ToggleButton showErrorsPanelBtn;
+    private VBox storedErrorsPane;
+    private ListView<LogLine> storedErrorsListView;
     private ToggleButton pinBtn;
     private TextField searchField;
     private ToggleButton regexToggle;
@@ -181,6 +186,18 @@ public class LogViewerTab extends Tab {
         notifyBtn.setDisable(isArchive);
         notifyBtn.setTooltip(new Tooltip("Show Windows desktop notification when new ERROR lines arrive"));
 
+        storeErrorsBtn = new ToggleButton("Store Errors");
+        storeErrorsBtn.setSelected(true);
+        storeErrorsBtn.setTooltip(new Tooltip("Record ERROR lines so you can jump directly to them"));
+
+        showErrorsPanelBtn = new ToggleButton("Errors (0)");
+        showErrorsPanelBtn.setTooltip(new Tooltip("Show or hide the Stored Errors list"));
+        showErrorsPanelBtn.setOnAction(e -> {
+            boolean show = showErrorsPanelBtn.isSelected();
+            storedErrorsPane.setVisible(show);
+            storedErrorsPane.setManaged(show);
+        });
+
         pinBtn = new ToggleButton(initiallyPinned ? "Pinned" : "Pin");
         pinBtn.setSelected(initiallyPinned);
         pinBtn.setVisible(streamMode == StreamMode.FILE);
@@ -220,6 +237,8 @@ public class LogViewerTab extends Tab {
                 pauseResumeBtn,
                 autoScrollCheck,
                 notifyBtn,
+                storeErrorsBtn,
+                showErrorsPanelBtn,
                 pinBtn,
                 splitBtn,
                 clearBtn,
@@ -278,6 +297,8 @@ public class LogViewerTab extends Tab {
         logListView.setCellFactory(lv -> new LogLineCell());
         VBox.setVgrow(logListView, Priority.ALWAYS);
 
+        storedErrorsPane = buildStoredErrorsPane();
+
         streamStateLabel = new Label("IDLE");
         streamStateLabel.setStyle("-fx-font-weight: bold;");
         lineStatsLabel = new Label("Lines: 0 / 0");
@@ -290,7 +311,78 @@ public class LogViewerTab extends Tab {
         footer.setAlignment(Pos.CENTER_LEFT);
         footer.getStyleClass().add("status-bar");
 
-        return new VBox(topControls, searchRow, regexErrorLabel, logListView, footer);
+        return new VBox(topControls, searchRow, regexErrorLabel, storedErrorsPane, logListView, footer);
+    }
+
+    private VBox buildStoredErrorsPane() {
+        Label header = new Label("STORED ERRORS (click an error to jump to it in the logs)");
+        header.getStyleClass().add("section-header");
+
+        Button clearStoredBtn = new Button("Clear Stored");
+        clearStoredBtn.setOnAction(e -> {
+            storedErrors.clear();
+            updateStoredErrorsButton();
+        });
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox headerRow = new HBox(8, header, spacer, clearStoredBtn);
+        headerRow.setAlignment(Pos.CENTER_LEFT);
+        headerRow.setPadding(new Insets(4, 10, 2, 10));
+
+        storedErrorsListView = new ListView<>(storedErrors);
+        storedErrorsListView.setPrefHeight(140);
+        storedErrorsListView.getStyleClass().add("log-list");
+        storedErrorsListView.setCellFactory(lv -> new LogLineCell());
+        storedErrorsListView.setOnMouseClicked(e -> {
+            LogLine selected = storedErrorsListView.getSelectionModel().getSelectedItem();
+            if (selected != null) {
+                jumpToLogLine(selected);
+            }
+        });
+
+        VBox box = new VBox(headerRow, storedErrorsListView);
+        box.setVisible(false);
+        box.setManaged(false);
+        return box;
+    }
+
+    private void jumpToLogLine(LogLine target) {
+        autoScrollCheck.setSelected(false);
+
+        int idx = indexOfLine(filteredLogLines, target.lineNumber());
+        if (idx < 0) {
+            // Ensure ERROR level is enabled and clear query if the target line was filtered out
+            logFilter.setLevelEnabled(target.level(), true);
+            if (!searchField.getText().isEmpty()) {
+                searchField.clear();
+            }
+            refreshFilteredView();
+            idx = indexOfLine(filteredLogLines, target.lineNumber());
+        }
+        if (idx >= 0) {
+            logListView.scrollTo(Math.max(0, idx - 3));
+            logListView.getSelectionModel().select(idx);
+            logListView.requestFocus();
+        } else {
+            showError("Line No Longer Buffered",
+                    "Line #" + target.lineNumber() + " was trimmed from the 50,000-line in-memory buffer.");
+        }
+    }
+
+    private static int indexOfLine(List<LogLine> lines, long lineNumber) {
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).lineNumber() == lineNumber) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void updateStoredErrorsButton() {
+        if (showErrorsPanelBtn != null) {
+            showErrorsPanelBtn.setText("Errors (" + storedErrors.size() + ")");
+        }
     }
 
     private void startFlushTimer() {
@@ -316,6 +408,12 @@ public class LogViewerTab extends Tab {
                     errorCount++;
                     newErrors++;
                     latestErrorText = parsed.rawText();
+                    if (storeErrorsBtn != null && storeErrorsBtn.isSelected()) {
+                        storedErrors.add(parsed);
+                        if (storedErrors.size() > 2_000) {
+                            storedErrors.remove(0);
+                        }
+                    }
                 }
                 case WARN -> warnCount++;
                 case INFO -> infoCount++;
@@ -336,6 +434,7 @@ public class LogViewerTab extends Tab {
             allLogLines.remove(0, excess);
         }
         if (newErrors > 0) {
+            updateStoredErrorsButton();
             if (!isSelected()) {
                 unreadErrors += newErrors;
                 updateTabTitle();
@@ -468,11 +567,13 @@ public class LogViewerTab extends Tab {
         incomingQueue.clear();
         visibleLineNumbers.clear();
         allLogLines.clear();
+        storedErrors.clear();
         lineCounter.set(0);
         errorCount = 0;
         warnCount = 0;
         infoCount = 0;
         unreadErrors = 0;
+        updateStoredErrorsButton();
         updateTabTitle();
         updateStats();
     }
