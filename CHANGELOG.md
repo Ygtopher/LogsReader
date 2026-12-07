@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.5.5] - 2026-12-07
+
+### Improved
+- Added `<<` minimize buttons directly inside the **Server Profiles** and **Remote Files (SFTP)** panel headers (synced with the **Profiles** and **Files** toolbar toggles).
+
 ## [1.5.4] - 2026-12-07
 
 ### Added
