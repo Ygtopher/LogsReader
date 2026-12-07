@@ -85,10 +85,12 @@ public class MainView {
     private ComboBox<String> groupFilterBox;
     private ToggleButton favoritesOnlyBtn;
     private TreeView<Object> profileTreeView;
+    private SplitPane verticalSplitPane;
     private SplitPane mainSplitPane;
     private VBox profilesSidebar;
     private ToggleButton toggleProfilesBtn;
     private ToggleButton globalErrorsBtn;
+    private ToggleButton maximizeErrorsBtn;
     private ToggleButton dndToggleBtn;
     private VBox globalErrorsPane;
     private TabPane connectionsTabPane;
@@ -138,9 +140,10 @@ public class MainView {
 
     private void buildUi() {
         root.setTop(buildTopToolbar());
-        root.setCenter(buildMainSplitPane());
         globalErrorsPane = buildGlobalErrorsPane();
-        root.setBottom(globalErrorsPane);
+        verticalSplitPane = new SplitPane(buildMainSplitPane());
+        verticalSplitPane.setOrientation(Orientation.VERTICAL);
+        root.setCenter(verticalSplitPane);
     }
 
     private HBox buildTopToolbar() {
@@ -164,11 +167,7 @@ public class MainView {
 
         globalErrorsBtn = new ToggleButton("Errors (0)");
         globalErrorsBtn.setTooltip(new Tooltip("Open Global Error Inbox across all servers and sessions"));
-        globalErrorsBtn.setOnAction(e -> {
-            boolean show = globalErrorsBtn.isSelected();
-            globalErrorsPane.setVisible(show);
-            globalErrorsPane.setManaged(show);
-        });
+        globalErrorsBtn.setOnAction(e -> setGlobalErrorsVisible(globalErrorsBtn.isSelected()));
 
         dndToggleBtn = new ToggleButton("DND");
         dndToggleBtn.setTooltip(new Tooltip("Do Not Disturb: mute desktop error notifications"));
@@ -636,22 +635,26 @@ public class MainView {
         Button clearBtn = new Button("Clear All");
         clearBtn.setOnAction(e -> errorInboxService.clear());
 
+        maximizeErrorsBtn = new ToggleButton("Full Screen");
+        maximizeErrorsBtn.setTooltip(new Tooltip("Expand Global Error Inbox to fill the window"));
+        maximizeErrorsBtn.setOnAction(e -> setGlobalErrorsMaximized(maximizeErrorsBtn.isSelected()));
+
         Button closeBtn = new Button("Hide");
         closeBtn.setOnAction(e -> {
             globalErrorsBtn.setSelected(false);
-            globalErrorsPane.setVisible(false);
-            globalErrorsPane.setManaged(false);
+            setGlobalErrorsVisible(false);
         });
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox headerRow = new HBox(8, header, spacer, exportBtn, clearBtn, closeBtn);
+        HBox headerRow = new HBox(8, header, spacer, exportBtn, clearBtn, maximizeErrorsBtn, closeBtn);
         headerRow.setAlignment(Pos.CENTER_LEFT);
         headerRow.setPadding(new Insets(4, 12, 4, 12));
 
         ListView<ErrorEntry> listView = new ListView<>(errorInboxService.getEntries());
         listView.setPrefHeight(170);
         listView.getStyleClass().add("log-list");
+        VBox.setVgrow(listView, Priority.ALWAYS);
         listView.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(ErrorEntry item, boolean empty) {
@@ -687,9 +690,40 @@ public class MainView {
         VBox box = new VBox(headerRow, listView);
         box.getStyleClass().add("status-bar");
         box.setPadding(new Insets(0));
-        box.setVisible(false);
-        box.setManaged(false);
         return box;
+    }
+
+    private void setGlobalErrorsVisible(boolean visible) {
+        if (visible) {
+            if (!verticalSplitPane.getItems().contains(globalErrorsPane)) {
+                verticalSplitPane.getItems().add(globalErrorsPane);
+                verticalSplitPane.setDividerPositions(0.70);
+            }
+        } else {
+            if (maximizeErrorsBtn != null && maximizeErrorsBtn.isSelected()) {
+                maximizeErrorsBtn.setSelected(false);
+                maximizeErrorsBtn.setText("Full Screen");
+            }
+            if (!verticalSplitPane.getItems().contains(mainSplitPane)) {
+                verticalSplitPane.getItems().add(0, mainSplitPane);
+            }
+            verticalSplitPane.getItems().remove(globalErrorsPane);
+        }
+    }
+
+    private void setGlobalErrorsMaximized(boolean maximized) {
+        maximizeErrorsBtn.setText(maximized ? "Restore" : "Full Screen");
+        if (maximized) {
+            if (!verticalSplitPane.getItems().contains(globalErrorsPane)) {
+                verticalSplitPane.getItems().add(globalErrorsPane);
+            }
+            verticalSplitPane.getItems().remove(mainSplitPane);
+        } else {
+            if (!verticalSplitPane.getItems().contains(mainSplitPane)) {
+                verticalSplitPane.getItems().add(0, mainSplitPane);
+            }
+            verticalSplitPane.setDividerPositions(0.70);
+        }
     }
 
     private void updateGlobalErrorsBadge() {
@@ -718,6 +752,10 @@ public class MainView {
     }
 
     private void jumpToErrorTarget(String connectionId, String sourceKey, long lineNumber) {
+        if (maximizeErrorsBtn != null && maximizeErrorsBtn.isSelected()) {
+            maximizeErrorsBtn.setSelected(false);
+            setGlobalErrorsMaximized(false);
+        }
         if (getWindow() instanceof Stage stage) {
             stage.setIconified(false);
             stage.toFront();
