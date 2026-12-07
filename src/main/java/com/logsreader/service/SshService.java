@@ -316,14 +316,16 @@ public class SshService implements AutoCloseable {
     }
 
     /**
-     * Builds the remote shell command for tailing a file (handles {@code .gz} archives and optional {@code sudo}).
+     * Builds the remote shell command for tailing a file (handles {@code .gz} archives, optional {@code sudo},
+     * and {@code initialLines < 0} for full-file / infinity streaming via {@code tail -n +1 -F}).
      */
     public static String buildTailCommand(String remotePath, int initialLines, boolean useSudo) {
         String prefix = useSudo ? "sudo -n " : "";
         if (remotePath != null && remotePath.endsWith(".gz")) {
             return prefix + "gzip -dc -- " + shellQuote(remotePath);
         }
-        return prefix + "tail -n " + Math.max(0, initialLines) + " -F -- " + shellQuote(remotePath);
+        String linesArg = initialLines < 0 ? "+1" : String.valueOf(initialLines);
+        return prefix + "tail -n " + linesArg + " -F -- " + shellQuote(remotePath);
     }
 
     /**
@@ -350,7 +352,8 @@ public class SshService implements AutoCloseable {
             Consumer<Throwable> onError,
             Runnable onComplete
     ) throws JSchException, IOException {
-        String cmd = sudoPrefix() + "journalctl -u " + shellQuote(unitName) + " -n " + Math.max(0, initialLines) + " -f --no-pager";
+        String linesFlag = initialLines < 0 ? "--no-tail" : "-n " + initialLines;
+        String cmd = sudoPrefix() + "journalctl -u " + shellQuote(unitName) + " " + linesFlag + " -f --no-pager";
         return startCommandStream(cmd, onLine, onError, onComplete);
     }
 
@@ -364,7 +367,8 @@ public class SshService implements AutoCloseable {
             Consumer<Throwable> onError,
             Runnable onComplete
     ) throws JSchException, IOException {
-        String cmd = sudoPrefix() + "docker logs -n " + Math.max(0, initialLines) + " -f " + shellQuote(containerName);
+        String linesFlag = initialLines < 0 ? "" : "-n " + initialLines + " ";
+        String cmd = sudoPrefix() + "docker logs " + linesFlag + "-f " + shellQuote(containerName);
         return startCommandStream(cmd, onLine, onError, onComplete);
     }
 

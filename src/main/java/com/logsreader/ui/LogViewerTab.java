@@ -60,7 +60,8 @@ import java.util.function.Consumer;
  * compressed {@code .gz} archive, {@code journalctl} unit, or Docker container.
  */
 public class LogViewerTab extends Tab {
-    private static final int MAX_BUFFERED_LINES = 50_000;
+    private static final int DEFAULT_MAX_BUFFERED_LINES = 50_000;
+    private static final String INFINITY_OPTION = "All (Infinity)";
     private static final long INITIAL_BURST_GRACE_MS = 1_800L;
 
     public enum StreamMode {
@@ -90,13 +91,14 @@ public class LogViewerTab extends Tab {
     private Timeline flushTimeline;
     private boolean tailPaused = false;
     private long tailStartedAtMillis = 0L;
+    private int activeBufferLimit = DEFAULT_MAX_BUFFERED_LINES;
 
     private long errorCount = 0;
     private long warnCount = 0;
     private long infoCount = 0;
     private long unreadErrors = 0;
 
-    private ComboBox<Integer> initialLinesBox;
+    private ComboBox<String> initialLinesBox;
     private ComboBox<LogFilter.TimeRange> timeRangeBox;
     private CheckBox groupStackCheck;
     private ToggleButton pauseResumeBtn;
@@ -185,9 +187,13 @@ public class LogViewerTab extends Tab {
         Label fileLabel = new Label(targetName);
         fileLabel.setStyle("-fx-font-weight: bold;");
 
-        initialLinesBox = new ComboBox<>(FXCollections.observableArrayList(100, 500, 1000, 5000));
-        initialLinesBox.setValue(500);
-        initialLinesBox.setTooltip(new Tooltip("Initial lines to load when tailing"));
+        initialLinesBox = new ComboBox<>(FXCollections.observableArrayList(
+                "100", "500", "1000", "5000", "10000", "50000", INFINITY_OPTION));
+        initialLinesBox.setEditable(true);
+        initialLinesBox.setValue("500");
+        initialLinesBox.setPrefWidth(120);
+        initialLinesBox.setTooltip(new Tooltip("Enter any number of lines or select 'All (Infinity)' and press Enter/Reload"));
+        initialLinesBox.getEditor().setOnAction(e -> startTailing());
 
         Button reloadBtn = new Button("Reload");
         reloadBtn.setOnAction(e -> startTailing());
@@ -472,8 +478,8 @@ public class LogViewerTab extends Tab {
         }
         recomputeVisibleSetForBatch(batch);
         allLogLines.addAll(batch);
-        if (allLogLines.size() > MAX_BUFFERED_LINES) {
-            int excess = allLogLines.size() - MAX_BUFFERED_LINES;
+        if (activeBufferLimit > 0 && allLogLines.size() > activeBufferLimit) {
+            int excess = allLogLines.size() - activeBufferLimit;
             for (int i = 0; i < excess; i++) {
                 visibleLineNumbers.remove(allLogLines.get(i).lineNumber());
             }
@@ -558,7 +564,8 @@ public class LogViewerTab extends Tab {
         pauseResumeBtn.setDisable(isArchive);
         streamStateLabel.setText(isArchive ? "ARCHIVE (.gz)" : "LIVE");
 
-        int initialLines = initialLinesBox.getValue() != null ? initialLinesBox.getValue() : 500;
+        int initialLines = parseRequestedLines();
+        activeBufferLimit = initialLines < 0 ? -1 : Math.max(DEFAULT_MAX_BUFFERED_LINES, initialLines + 10_000);
         try {
             activeTail = switch (streamMode) {
                 case FILE -> sshService.startTail(
@@ -598,6 +605,29 @@ public class LogViewerTab extends Tab {
         } catch (Exception ex) {
             streamStateLabel.setText("ERROR");
             showError("Failed to Start Tail", ex.getMessage());
+        }
+    }
+
+    private int parseRequestedLines() {
+        String raw = initialLinesBox.isEditable()
+                ? initialLinesBox.getEditor().getText()
+                : initialLinesBox.getValue();
+        if (raw == null || raw.isBlank()) {
+            return 500;
+        }
+        String trimmed = raw.trim();
+        if (INFINITY_OPTION.equalsIgnoreCase(trimmed)
+                || "all".equalsIgnoreCase(trimmed)
+                || "infinity".equalsIgnoreCase(trimmed)
+                || "inf".equalsIgnoreCase(trimmed)) {
+            return -1;
+        }
+        try {
+            int parsed = Integer.parseInt(trimmed);
+            return parsed < 0 ? -1 : parsed;
+        } catch (NumberFormatException ex) {
+            initialLinesBox.getEditor().setText("500");
+            return 500;
         }
     }
 

@@ -61,6 +61,8 @@ class ProfileStoreTest {
                 SshService.buildTailCommand("/var/log/syslog.2.gz", 500, false));
         assertEquals("sudo -n gzip -dc -- '/var/log/httpd/error_log.1.gz'",
                 SshService.buildTailCommand("/var/log/httpd/error_log.1.gz", 500, true));
+        assertEquals("tail -n +1 -F -- '/var/log/syslog'",
+                SshService.buildTailCommand("/var/log/syslog", -1, false));
     }
 
     @Test
