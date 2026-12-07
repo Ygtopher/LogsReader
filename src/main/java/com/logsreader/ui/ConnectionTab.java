@@ -4,6 +4,7 @@ import com.logsreader.model.DetectedService;
 import com.logsreader.model.RemoteFileItem;
 import com.logsreader.model.ServerProfile;
 import com.logsreader.model.ServiceType;
+import com.logsreader.service.ErrorInboxService;
 import com.logsreader.service.NotificationService;
 import com.logsreader.service.ServiceLogScanner;
 import com.logsreader.service.SshService;
@@ -40,6 +41,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
@@ -48,9 +50,12 @@ import java.util.function.Consumer;
  * systemd/Docker log pickers, pinned favorites, and side-by-side {@link LogViewerTab}s.
  */
 public class ConnectionTab extends Tab {
+    private final String connectionId = UUID.randomUUID().toString();
+    private final String serverLabel;
     private final ServerProfile profile;
     private final ExecutorService executor;
     private final NotificationService notificationService;
+    private final ErrorInboxService errorInboxService;
     private final Consumer<ServerProfile> onProfileChanged;
     private final SshService sshService = new SshService();
     private final ServiceLogScanner serviceScanner = new ServiceLogScanner();
@@ -83,17 +88,20 @@ public class ConnectionTab extends Tab {
             ServerProfile profile,
             ExecutorService executor,
             NotificationService notificationService,
+            ErrorInboxService errorInboxService,
             Consumer<ServerProfile> onProfileChanged
     ) {
         this.profile = profile;
         this.executor = executor;
         this.notificationService = notificationService;
+        this.errorInboxService = errorInboxService;
         this.onProfileChanged = onProfileChanged;
         this.currentRemoteDir = profile.getDefaultLogPath();
 
         String title = (profile.getName() != null && !profile.getName().isBlank())
                 ? profile.getName()
                 : profile.getUsername() + "@" + profile.getHost();
+        this.serverLabel = title;
         setText(title);
         setTooltip(new Tooltip(profile.getUsername() + "@" + profile.getHost() + ":" + profile.getPort()));
         setClosable(true);
@@ -102,6 +110,25 @@ public class ConnectionTab extends Tab {
         setOnClosed(e -> dispose());
 
         connectAsync();
+    }
+
+    public String getConnectionId() {
+        return connectionId;
+    }
+
+    public boolean focusAndJumpToLine(String sourceKey, long lineNumber) {
+        for (TabPane pane : List.of(primaryLogsTabPane, secondaryLogsTabPane)) {
+            for (Tab tab : pane.getTabs()) {
+                if (tab instanceof LogViewerTab logTab && sourceKey.equals(logTab.getTargetKey())) {
+                    pane.getSelectionModel().select(logTab);
+                    if (lineNumber > 0) {
+                        logTab.jumpToLineNumber(lineNumber);
+                    }
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public void dispose() {
@@ -620,6 +647,9 @@ public class ConnectionTab extends Tab {
         LogViewerTab newTab = new LogViewerTab(
                 sshService,
                 notificationService,
+                errorInboxService,
+                connectionId,
+                serverLabel,
                 mode,
                 target,
                 pinned,

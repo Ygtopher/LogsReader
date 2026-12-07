@@ -1,8 +1,10 @@
 package com.logsreader.ui;
 
 import com.logsreader.model.AuthType;
+import com.logsreader.model.ErrorEntry;
 import com.logsreader.model.ServerProfile;
 import com.logsreader.service.AppVersion;
+import com.logsreader.service.ErrorInboxService;
 import com.logsreader.service.NotificationService;
 import com.logsreader.service.ProfileSearchHelper;
 import com.logsreader.service.ProfileStore;
@@ -32,6 +34,8 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
@@ -41,8 +45,11 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
+import javafx.stage.Stage;
 import javafx.stage.Window;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,6 +71,7 @@ public class MainView {
     private final ProfileStore profileStore = new ProfileStore();
     private final UpdateService updateService = new UpdateService();
     private final NotificationService notificationService = new NotificationService();
+    private final ErrorInboxService errorInboxService = new ErrorInboxService();
     private final ExecutorService executor = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "logs-reader-worker");
         t.setDaemon(true);
@@ -80,6 +88,9 @@ public class MainView {
     private SplitPane mainSplitPane;
     private VBox profilesSidebar;
     private ToggleButton toggleProfilesBtn;
+    private ToggleButton globalErrorsBtn;
+    private ToggleButton dndToggleBtn;
+    private VBox globalErrorsPane;
     private TabPane connectionsTabPane;
     private Label emptyConnectionsLabel;
     private Button checkUpdateBtn;
@@ -88,6 +99,9 @@ public class MainView {
     public MainView() {
         buildUi();
         loadProfiles();
+        notificationService.setOnNotificationClick(target -> jumpToErrorTarget(target.connectionId(), target.sourceKey(), target.lineNumber()));
+        errorInboxService.getEntries().addListener((ListChangeListener<ErrorEntry>) c -> updateGlobalErrorsBadge());
+        updateGlobalErrorsBadge();
         checkForUpdatesInBackground(false);
     }
 
@@ -118,12 +132,15 @@ public class MainView {
             connectionsTabPane.getTabs().clear();
         }
         notificationService.dispose();
+        errorInboxService.saveToDisk();
         executor.shutdownNow();
     }
 
     private void buildUi() {
         root.setTop(buildTopToolbar());
         root.setCenter(buildMainSplitPane());
+        globalErrorsPane = buildGlobalErrorsPane();
+        root.setBottom(globalErrorsPane);
     }
 
     private HBox buildTopToolbar() {
@@ -145,13 +162,34 @@ public class MainView {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
+        globalErrorsBtn = new ToggleButton("Errors (0)");
+        globalErrorsBtn.setTooltip(new Tooltip("Open Global Error Inbox across all servers and sessions"));
+        globalErrorsBtn.setOnAction(e -> {
+            boolean show = globalErrorsBtn.isSelected();
+            globalErrorsPane.setVisible(show);
+            globalErrorsPane.setManaged(show);
+        });
+
+        dndToggleBtn = new ToggleButton("DND");
+        dndToggleBtn.setTooltip(new Tooltip("Do Not Disturb: mute desktop error notifications"));
+        dndToggleBtn.setOnAction(e -> notificationService.getAlertConfig().setDoNotDisturb(dndToggleBtn.isSelected()));
+
+        Button alertRulesBtn = new Button("Alerts");
+        alertRulesBtn.setTooltip(new Tooltip("Configure custom alert keywords, WARN alerts, and quiet mode"));
+        alertRulesBtn.setOnAction(e -> {
+            AlertRulesDialog dialog = new AlertRulesDialog(getWindow(), notificationService.getAlertConfig());
+            dialog.showAndWait();
+            dndToggleBtn.setSelected(notificationService.getAlertConfig().isDoNotDisturb());
+        });
+
         checkUpdateBtn = new Button("Check Updates");
         checkUpdateBtn.setOnAction(e -> checkForUpdatesInBackground(true));
 
         themeToggleBtn = new Button("Light Mode");
         themeToggleBtn.setOnAction(e -> toggleTheme());
 
-        HBox toolbar = new HBox(10, appTitle, toggleProfilesBtn, connectNewBtn, quickSwitchBtn, spacer, checkUpdateBtn, themeToggleBtn);
+        HBox toolbar = new HBox(8, appTitle, toggleProfilesBtn, connectNewBtn, quickSwitchBtn,
+                spacer, globalErrorsBtn, dndToggleBtn, alertRulesBtn, checkUpdateBtn, themeToggleBtn);
         toolbar.setAlignment(Pos.CENTER_LEFT);
         toolbar.getStyleClass().add("toolbar-bar");
         return toolbar;
@@ -422,7 +460,7 @@ public class MainView {
         rebuildProfileTree();
         saveProfiles();
 
-        ConnectionTab tab = new ConnectionTab(sessionProfile, executor, notificationService, updated -> {
+        ConnectionTab tab = new ConnectionTab(sessionProfile, executor, notificationService, errorInboxService, updated -> {
             selected.setPinnedLogPaths(updated.getPinnedLogPaths());
             saveProfiles();
         });
@@ -586,6 +624,120 @@ public class MainView {
                 }
             });
         });
+    }
+
+    private VBox buildGlobalErrorsPane() {
+        Label header = new Label("GLOBAL ERROR INBOX (grouped & persisted - click any row to jump to the log)");
+        header.getStyleClass().add("section-header");
+
+        Button exportBtn = new Button("Export Report");
+        exportBtn.setOnAction(e -> exportGlobalErrorReport());
+
+        Button clearBtn = new Button("Clear All");
+        clearBtn.setOnAction(e -> errorInboxService.clear());
+
+        Button closeBtn = new Button("Hide");
+        closeBtn.setOnAction(e -> {
+            globalErrorsBtn.setSelected(false);
+            globalErrorsPane.setVisible(false);
+            globalErrorsPane.setManaged(false);
+        });
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox headerRow = new HBox(8, header, spacer, exportBtn, clearBtn, closeBtn);
+        headerRow.setAlignment(Pos.CENTER_LEFT);
+        headerRow.setPadding(new Insets(4, 12, 4, 12));
+
+        ListView<ErrorEntry> listView = new ListView<>(errorInboxService.getEntries());
+        listView.setPrefHeight(170);
+        listView.getStyleClass().add("log-list");
+        listView.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(ErrorEntry item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    Label countLbl = new Label("[x" + item.getCount() + "]");
+                    countLbl.getStyleClass().add("log-error");
+                    countLbl.setStyle("-fx-font-weight: bold;");
+
+                    Label metaLbl = new Label(item.getServerLabel() + " | " + item.getSourceLabel()
+                            + " (line " + item.getLatestLineNumber() + ") | " + item.formattedLastSeen());
+                    metaLbl.setStyle("-fx-opacity: 0.75;");
+
+                    Label msgLbl = new Label(item.getSampleMessage());
+                    msgLbl.getStyleClass().add("log-error");
+
+                    HBox row = new HBox(8, countLbl, metaLbl, msgLbl);
+                    row.setAlignment(Pos.CENTER_LEFT);
+                    setGraphic(row);
+                }
+            }
+        });
+        listView.setOnMouseClicked(e -> {
+            ErrorEntry selected = listView.getSelectionModel().getSelectedItem();
+            if (selected != null) {
+                jumpToErrorTarget(selected.getConnectionId(), selected.getSourceKey(), selected.getLatestLineNumber());
+            }
+        });
+
+        VBox box = new VBox(headerRow, listView);
+        box.getStyleClass().add("status-bar");
+        box.setPadding(new Insets(0));
+        box.setVisible(false);
+        box.setManaged(false);
+        return box;
+    }
+
+    private void updateGlobalErrorsBadge() {
+        if (globalErrorsBtn != null) {
+            globalErrorsBtn.setText("Errors (" + errorInboxService.getEntries().size() + ")");
+        }
+    }
+
+    private void exportGlobalErrorReport() {
+        if (errorInboxService.getEntries().isEmpty()) {
+            showError("No Errors", "There are no stored errors to export.");
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export Error Summary Report");
+        chooser.setInitialFileName("error-summary-report.md");
+        File dest = chooser.showSaveDialog(getWindow());
+        if (dest == null) {
+            return;
+        }
+        try {
+            errorInboxService.exportReport(dest.toPath());
+        } catch (IOException ex) {
+            showError("Export Failed", ex.getMessage());
+        }
+    }
+
+    private void jumpToErrorTarget(String connectionId, String sourceKey, long lineNumber) {
+        if (getWindow() instanceof Stage stage) {
+            stage.setIconified(false);
+            stage.toFront();
+            stage.requestFocus();
+        }
+        for (Tab tab : connectionsTabPane.getTabs()) {
+            if (tab instanceof ConnectionTab connTab && connTab.getConnectionId().equals(connectionId)) {
+                connectionsTabPane.getSelectionModel().select(connTab);
+                if (connTab.focusAndJumpToLine(sourceKey, lineNumber)) {
+                    return;
+                }
+            }
+        }
+        // Fallback: try matching by sourceKey on any open connection
+        for (Tab tab : connectionsTabPane.getTabs()) {
+            if (tab instanceof ConnectionTab connTab && connTab.focusAndJumpToLine(sourceKey, lineNumber)) {
+                connectionsTabPane.getSelectionModel().select(connTab);
+                return;
+            }
+        }
     }
 
     private void toggleTheme() {

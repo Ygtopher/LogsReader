@@ -2,6 +2,7 @@ package com.logsreader.ui;
 
 import com.logsreader.model.LogLevel;
 import com.logsreader.model.LogLine;
+import com.logsreader.service.ErrorInboxService;
 import com.logsreader.service.LogFilter;
 import com.logsreader.service.NotificationService;
 import com.logsreader.service.SshService;
@@ -62,6 +63,9 @@ public class LogViewerTab extends Tab {
 
     private final SshService sshService;
     private final NotificationService notificationService;
+    private final ErrorInboxService errorInboxService;
+    private final String connectionId;
+    private final String serverLabel;
     private final StreamMode streamMode;
     private final String targetName;
     private final String baseTitle;
@@ -107,6 +111,9 @@ public class LogViewerTab extends Tab {
     public LogViewerTab(
             SshService sshService,
             NotificationService notificationService,
+            ErrorInboxService errorInboxService,
+            String connectionId,
+            String serverLabel,
             StreamMode streamMode,
             String targetName,
             boolean initiallyPinned,
@@ -115,6 +122,9 @@ public class LogViewerTab extends Tab {
     ) {
         this.sshService = sshService;
         this.notificationService = notificationService;
+        this.errorInboxService = errorInboxService;
+        this.connectionId = connectionId;
+        this.serverLabel = serverLabel;
         this.streamMode = streamMode;
         this.targetName = targetName;
 
@@ -347,6 +357,16 @@ public class LogViewerTab extends Tab {
         return box;
     }
 
+    public void jumpToLineNumber(long lineNumber) {
+        for (LogLine line : allLogLines) {
+            if (line.lineNumber() == lineNumber) {
+                jumpToLogLine(line);
+                return;
+            }
+        }
+        showError("Line Not Buffered", "Line #" + lineNumber + " is not in the current 50,000-line buffer.");
+    }
+
     private void jumpToLogLine(LogLine target) {
         autoScrollCheck.setSelected(false);
 
@@ -398,26 +418,35 @@ public class LogViewerTab extends Tab {
         List<LogLine> batch = new ArrayList<>();
         String raw;
         int count = 0;
-        long newErrors = 0;
-        String latestErrorText = null;
+        long newAlerts = 0;
+        long latestAlertLineNum = -1;
+        String latestAlertText = null;
+        boolean pastInitialBurst = (System.currentTimeMillis() - tailStartedAtMillis) > INITIAL_BURST_GRACE_MS;
         while (count < 500 && (raw = incomingQueue.poll()) != null) {
             LogLine parsed = LogLine.of(lineCounter.incrementAndGet(), raw);
             batch.add(parsed);
             switch (parsed.level()) {
-                case ERROR -> {
-                    errorCount++;
-                    newErrors++;
-                    latestErrorText = parsed.rawText();
-                    if (storeErrorsBtn != null && storeErrorsBtn.isSelected()) {
-                        storedErrors.add(parsed);
-                        if (storedErrors.size() > 2_000) {
-                            storedErrors.remove(0);
-                        }
-                    }
-                }
+                case ERROR -> errorCount++;
                 case WARN -> warnCount++;
                 case INFO -> infoCount++;
                 default -> { }
+            }
+            boolean isAlert = notificationService != null
+                    ? notificationService.getAlertConfig().matchesAlert(parsed)
+                    : parsed.level() == LogLevel.ERROR;
+            if (isAlert) {
+                newAlerts++;
+                latestAlertLineNum = parsed.lineNumber();
+                latestAlertText = parsed.rawText();
+                if (storeErrorsBtn != null && storeErrorsBtn.isSelected()) {
+                    storedErrors.add(parsed);
+                    if (storedErrors.size() > 2_000) {
+                        storedErrors.remove(0);
+                    }
+                    if (errorInboxService != null && pastInitialBurst) {
+                        errorInboxService.recordError(connectionId, serverLabel, getTargetKey(), baseTitle, parsed);
+                    }
+                }
             }
             count++;
         }
@@ -433,15 +462,24 @@ public class LogViewerTab extends Tab {
             }
             allLogLines.remove(0, excess);
         }
-        if (newErrors > 0) {
+        if (newAlerts > 0) {
             updateStoredErrorsButton();
             if (!isSelected()) {
-                unreadErrors += newErrors;
+                unreadErrors += newAlerts;
                 updateTabTitle();
             }
-            boolean pastInitialBurst = (System.currentTimeMillis() - tailStartedAtMillis) > INITIAL_BURST_GRACE_MS;
             if (pastInitialBurst && notificationService != null && notifyBtn.isSelected()) {
-                notificationService.notifyError(getTargetKey(), baseTitle, newErrors, latestErrorText);
+                Window w = getWindow();
+                boolean focusedHere = isSelected() && w != null && w.isFocused();
+                notificationService.notifyAlert(
+                        connectionId,
+                        getTargetKey(),
+                        baseTitle,
+                        latestAlertLineNum,
+                        newAlerts,
+                        latestAlertText,
+                        focusedHere
+                );
             }
         }
         updateStats();
