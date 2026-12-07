@@ -2,6 +2,13 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.1] - 2026-12-07
+
+### Improved
+- Styled active toggle buttons (`Notify`, `Store Errors`, `Errors`, `Pinned`, `Regex`, `Aa`, `Profiles`, `Files`, `Split View`, `DND`, `Full Screen`, `Starred`) in blue with white text in both Dark and Light themes.
+- Moved the **Files** toggle button to the far left of the connection toolbar.
+- Made the **Global Error Inbox** draggable/resizable vertically and added a **Full Screen / Restore** toggle button.
+
 ## [1.7.0] - 2026-12-07
 
 ### Added
