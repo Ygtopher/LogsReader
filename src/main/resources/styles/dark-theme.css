@@ -71,6 +71,31 @@
     -fx-background-color: #30363d;
 }
 
+.toggle-button {
+    -fx-background-color: #21262d;
+    -fx-text-fill: #e6edf3;
+    -fx-border-color: #30363d;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 5 10 5 10;
+    -fx-cursor: hand;
+}
+
+.toggle-button:hover {
+    -fx-background-color: #30363d;
+}
+
+.toggle-button:selected {
+    -fx-background-color: #1f6feb;
+    -fx-border-color: #58a6ff;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.toggle-button:selected:hover {
+    -fx-background-color: #388bfd;
+}
+
 .primary-button {
     -fx-background-color: #238636;
     -fx-border-color: #2ea043;
