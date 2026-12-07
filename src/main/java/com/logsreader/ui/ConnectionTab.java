@@ -200,8 +200,8 @@ public class ConnectionTab extends Tab {
         filesPanelToggle.setTooltip(new Tooltip("Show or minimize the Remote Files (SFTP) panel"));
         filesPanelToggle.setOnAction(e -> setFilesPanelVisible(filesPanelToggle.isSelected()));
 
-        HBox topBar = new HBox(6, statusBadge, reconnectBtn, new Label("Path:"), pathField,
-                upBtn, goBtn, refreshBtn, scanServicesBtn, systemdBtn, dockerBtn, filesPanelToggle, splitViewToggle);
+        HBox topBar = new HBox(6, filesPanelToggle, statusBadge, reconnectBtn, new Label("Path:"), pathField,
+                upBtn, goBtn, refreshBtn, scanServicesBtn, systemdBtn, dockerBtn, splitViewToggle);
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.getStyleClass().add("toolbar-bar");
 
