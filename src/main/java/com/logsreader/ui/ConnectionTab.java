@@ -451,7 +451,13 @@ public class ConnectionTab extends Tab {
                     messageLabel.setText("Loaded " + items.size() + " items from " + cleanDir);
                 });
             } catch (Exception ex) {
-                Platform.runLater(() -> showError("SFTP Error", ex.getMessage()));
+                Platform.runLater(() -> {
+                    String msg = ex.getMessage();
+                    if (msg != null && msg.toLowerCase().contains("permission denied") && !profile.isUseSudo()) {
+                        msg = "Permission denied for " + cleanDir + ".\nEnable 'Use sudo' in this server's profile (Edit profile) to browse restricted directories.";
+                    }
+                    showError("SFTP Error", msg);
+                });
             }
         });
     }

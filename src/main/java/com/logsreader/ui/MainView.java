@@ -161,7 +161,7 @@ public class MainView {
 
         SplitPane splitPane = new SplitPane(sidebar, connectionsArea);
         splitPane.setOrientation(Orientation.HORIZONTAL);
-        splitPane.setDividerPositions(0.24);
+        splitPane.setDividerPositions(0.27);
         return splitPane;
     }
 
@@ -206,22 +206,27 @@ public class MainView {
         VBox.setVgrow(profileTreeView, Priority.ALWAYS);
 
         Button addProfileBtn = new Button("+ New");
+        addProfileBtn.setMinWidth(Region.USE_PREF_SIZE);
         addProfileBtn.setOnAction(e -> addProfile());
 
         Button editProfileBtn = new Button("Edit");
+        editProfileBtn.setMinWidth(Region.USE_PREF_SIZE);
         editProfileBtn.setOnAction(e -> editSelectedProfile());
 
         Button starBtn = new Button("Star");
+        starBtn.setMinWidth(Region.USE_PREF_SIZE);
         starBtn.setTooltip(new Tooltip("Toggle favorite / pin to top"));
         starBtn.setOnAction(e -> toggleFavoriteSelected());
 
         Button deleteProfileBtn = new Button("Delete");
+        deleteProfileBtn.setMinWidth(Region.USE_PREF_SIZE);
         deleteProfileBtn.setOnAction(e -> deleteSelectedProfile());
 
-        HBox profileActions = new HBox(6, addProfileBtn, editProfileBtn, starBtn, deleteProfileBtn);
+        HBox profileActions = new HBox(5, addProfileBtn, editProfileBtn, starBtn, deleteProfileBtn);
         profileActions.setPadding(new Insets(6, 8, 8, 8));
 
         VBox sidebar = new VBox(profilesHeader, searchBox, profileTreeView, profileActions);
+        sidebar.setMinWidth(250);
         sidebar.getStyleClass().add("sidebar-pane");
         return sidebar;
     }

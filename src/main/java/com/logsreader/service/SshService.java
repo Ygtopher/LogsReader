@@ -16,7 +16,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -138,14 +140,15 @@ public class SshService implements AutoCloseable {
     }
 
     /**
-     * Lists files and directories in the given remote directory via SFTP.
+     * Lists files and directories in the given remote directory via SFTP,
+     * falling back to {@code sudo} over SSH exec when SFTP returns Permission Denied and {@code useSudo} is enabled.
      */
-    public List<RemoteFileItem> listDirectory(String remoteDir) throws JSchException, SftpException {
+    public List<RemoteFileItem> listDirectory(String remoteDir) throws JSchException, SftpException, IOException {
         Session activeSession = requireConnectedSession();
+        String targetDir = (remoteDir == null || remoteDir.isBlank()) ? "/" : remoteDir;
         ChannelSftp sftp = (ChannelSftp) activeSession.openChannel("sftp");
         sftp.connect(CONNECT_TIMEOUT_MS);
         try {
-            String targetDir = (remoteDir == null || remoteDir.isBlank()) ? "/" : remoteDir;
             @SuppressWarnings("unchecked")
             Vector<ChannelSftp.LsEntry> entries = sftp.ls(targetDir);
             List<RemoteFileItem> items = new ArrayList<>();
@@ -173,23 +176,120 @@ public class SshService implements AutoCloseable {
                     .comparing(RemoteFileItem::directory).reversed()
                     .thenComparing(RemoteFileItem::name, String.CASE_INSENSITIVE_ORDER));
             return items;
+        } catch (SftpException ex) {
+            if (ex.id == ChannelSftp.SSH_FX_PERMISSION_DENIED && isUseSudoEnabled()) {
+                return listDirectoryWithSudo(targetDir);
+            }
+            throw ex;
         } finally {
             sftp.disconnect();
         }
     }
 
+    private List<RemoteFileItem> listDirectoryWithSudo(String targetDir) throws JSchException, IOException {
+        String cmd = sudoPrefix() + "ls -lAn --time-style=+%s -- " + shellQuote(targetDir)
+                + " 2>/dev/null || " + sudoPrefix() + "ls -lAn -- " + shellQuote(targetDir);
+        String output = executeCommand(cmd);
+        return parseLsOutput(output, targetDir);
+    }
+
     /**
-     * Downloads a remote file to a local path via SFTP.
+     * Parses POSIX {@code ls -lAn} output into {@link RemoteFileItem} entries.
      */
-    public void downloadFile(String remotePath, Path localPath) throws JSchException, SftpException {
+    public static List<RemoteFileItem> parseLsOutput(String output, String targetDir) {
+        List<RemoteFileItem> items = new ArrayList<>();
+        if (output == null || output.isBlank()) {
+            return items;
+        }
+        String base = "/".equals(targetDir) ? "/" : (targetDir.endsWith("/") ? targetDir : targetDir + "/");
+        for (String line : output.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("total ")) {
+                continue;
+            }
+            // Format: perms links owner group size epoch_or_date [time] name...
+            String[] tokens = trimmed.split("\\s+", 7);
+            if (tokens.length < 7) {
+                continue;
+            }
+            String perms = tokens[0];
+            boolean isDir = perms.startsWith("d");
+            long size = 0;
+            try {
+                size = Long.parseLong(tokens[4]);
+            } catch (NumberFormatException ignored) {
+            }
+            long mtime = 0;
+            String name;
+            try {
+                mtime = Long.parseLong(tokens[5]);
+                name = tokens[6];
+            } catch (NumberFormatException ex) {
+                // Fallback when --time-style=+%s is unsupported (e.g. BusyBox/BSD ls: "Dec 6 09:00 filename")
+                String[] fallbackTokens = trimmed.split("\\s+", 9);
+                if (fallbackTokens.length < 9) {
+                    continue;
+                }
+                name = fallbackTokens[8];
+            }
+            if (".".equals(name) || "..".equals(name)) {
+                continue;
+            }
+            int arrow = name.indexOf(" -> ");
+            if (arrow > 0) {
+                name = name.substring(0, arrow);
+            }
+            String fullPath = "/".equals(targetDir) ? "/" + name : base + name;
+            items.add(new RemoteFileItem(name, fullPath, isDir, size, mtime, perms));
+        }
+        items.sort(Comparator
+                .comparing(RemoteFileItem::directory).reversed()
+                .thenComparing(RemoteFileItem::name, String.CASE_INSENSITIVE_ORDER));
+        return items;
+    }
+
+    /**
+     * Downloads a remote file to a local path via SFTP, falling back to {@code sudo cat} if permitted.
+     */
+    public void downloadFile(String remotePath, Path localPath) throws JSchException, SftpException, IOException {
         Session activeSession = requireConnectedSession();
         ChannelSftp sftp = (ChannelSftp) activeSession.openChannel("sftp");
         sftp.connect(CONNECT_TIMEOUT_MS);
         try {
             sftp.get(remotePath, localPath.toString());
+        } catch (SftpException ex) {
+            if (ex.id == ChannelSftp.SSH_FX_PERMISSION_DENIED && isUseSudoEnabled()) {
+                ChannelExec exec = (ChannelExec) activeSession.openChannel("exec");
+                exec.setCommand(sudoPrefix() + "cat -- " + shellQuote(remotePath));
+                exec.setInputStream(null);
+                InputStream in = exec.getInputStream();
+                exec.connect(CONNECT_TIMEOUT_MS);
+                try {
+                    Files.copy(in, localPath, StandardCopyOption.REPLACE_EXISTING);
+                } finally {
+                    exec.disconnect();
+                }
+                return;
+            }
+            throw ex;
         } finally {
             sftp.disconnect();
         }
+    }
+
+    public boolean isUseSudoEnabled() {
+        return currentProfile != null && currentProfile.isUseSudo();
+    }
+
+    public String sudoPrefix() {
+        if (!isUseSudoEnabled()) {
+            return "";
+        }
+        String pass = currentProfile.getPassword();
+        if (pass != null && !pass.isEmpty()) {
+            return "printf '%s\\n' " + shellQuote(pass) + " | sudo -S -p '' ";
+        }
+        return "sudo -n ";
     }
 
     /**
@@ -236,8 +336,8 @@ public class SshService implements AutoCloseable {
             Consumer<Throwable> onError,
             Runnable onComplete
     ) throws JSchException, IOException {
-        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
-        return startCommandStream(buildTailCommand(remotePath, initialLines, useSudo), onLine, onError, onComplete);
+        String cmd = sudoPrefix() + buildTailCommand(remotePath, initialLines, false);
+        return startCommandStream(cmd, onLine, onError, onComplete);
     }
 
     /**
@@ -250,9 +350,7 @@ public class SshService implements AutoCloseable {
             Consumer<Throwable> onError,
             Runnable onComplete
     ) throws JSchException, IOException {
-        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
-        String prefix = useSudo ? "sudo -n " : "";
-        String cmd = prefix + "journalctl -u " + shellQuote(unitName) + " -n " + Math.max(0, initialLines) + " -f --no-pager";
+        String cmd = sudoPrefix() + "journalctl -u " + shellQuote(unitName) + " -n " + Math.max(0, initialLines) + " -f --no-pager";
         return startCommandStream(cmd, onLine, onError, onComplete);
     }
 
@@ -266,9 +364,7 @@ public class SshService implements AutoCloseable {
             Consumer<Throwable> onError,
             Runnable onComplete
     ) throws JSchException, IOException {
-        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
-        String prefix = useSudo ? "sudo -n " : "";
-        String cmd = prefix + "docker logs -n " + Math.max(0, initialLines) + " -f " + shellQuote(containerName);
+        String cmd = sudoPrefix() + "docker logs -n " + Math.max(0, initialLines) + " -f " + shellQuote(containerName);
         return startCommandStream(cmd, onLine, onError, onComplete);
     }
 
@@ -276,9 +372,7 @@ public class SshService implements AutoCloseable {
      * Lists running systemd service unit names on the remote host.
      */
     public List<String> listSystemdUnits() throws JSchException, IOException {
-        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
-        String prefix = useSudo ? "sudo -n " : "";
-        String out = executeCommand(prefix + "systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | awk '{print $1}'");
+        String out = executeCommand(sudoPrefix() + "systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | awk '{print $1}'");
         return out.lines().map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
 
@@ -286,9 +380,7 @@ public class SshService implements AutoCloseable {
      * Lists running Docker container names on the remote host.
      */
     public List<String> listDockerContainers() throws JSchException, IOException {
-        boolean useSudo = currentProfile != null && currentProfile.isUseSudo();
-        String prefix = useSudo ? "sudo -n " : "";
-        String out = executeCommand(prefix + "docker ps --format '{{.Names}}' 2>/dev/null");
+        String out = executeCommand(sudoPrefix() + "docker ps --format '{{.Names}}' 2>/dev/null");
         return out.lines().map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
 

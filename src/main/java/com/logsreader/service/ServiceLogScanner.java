@@ -19,7 +19,8 @@ public class ServiceLogScanner {
      * Runs the service detection script over SSH and returns parsed {@link DetectedService} entries.
      */
     public List<DetectedService> scan(SshService sshService) throws JSchException, IOException {
-        String output = sshService.executeCommand(buildScanScript());
+        String prefix = sshService.sudoPrefix();
+        String output = sshService.executeCommand(prefix + buildScanScript());
         return parseScanOutput(output);
     }
 

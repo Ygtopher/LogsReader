@@ -62,4 +62,21 @@ class ProfileStoreTest {
         assertEquals("sudo -n gzip -dc -- '/var/log/httpd/error_log.1.gz'",
                 SshService.buildTailCommand("/var/log/httpd/error_log.1.gz", 500, true));
     }
+
+    @Test
+    void parsesSudoLsOutputIntoRemoteFileItems() {
+        String lsOutput = """
+                total 24
+                drwx------ 2 root root 4096 1733500000 archive
+                -rw-r--r-- 1 root root 12345 1733500100 error_log
+                -rw-r--r-- 1 root root 6789 1733500200 access_log
+                """;
+        var items = SshService.parseLsOutput(lsOutput, "/var/log/httpd");
+        assertEquals(3, items.size());
+        assertTrue(items.get(0).directory());
+        assertEquals("archive", items.get(0).name());
+        assertEquals("/var/log/httpd/archive", items.get(0).fullPath());
+        assertEquals("access_log", items.get(1).name());
+        assertEquals(6789, items.get(1).sizeBytes());
+    }
 }
