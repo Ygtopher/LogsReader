@@ -19,13 +19,21 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SelectionMode;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -232,6 +240,10 @@ public class LogViewerTab extends Tab {
         Button clearBtn = new Button("Clear");
         clearBtn.setOnAction(e -> clearLogs());
 
+        Button copyBtn = new Button("Copy");
+        copyBtn.setTooltip(new Tooltip("Copy selected log lines (or all visible if none selected) [Ctrl+C]"));
+        copyBtn.setOnAction(e -> copyLogsToClipboard(false));
+
         Button exportBtn = new Button("Export");
         exportBtn.setOnAction(e -> exportFilteredLogs());
 
@@ -252,6 +264,7 @@ public class LogViewerTab extends Tab {
                 pinBtn,
                 splitBtn,
                 clearBtn,
+                copyBtn,
                 exportBtn
         );
         topControls.setAlignment(Pos.CENTER_LEFT);
@@ -304,7 +317,9 @@ public class LogViewerTab extends Tab {
 
         logListView = new ListView<>(filteredLogLines);
         logListView.getStyleClass().add("log-list");
+        logListView.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         logListView.setCellFactory(lv -> new LogLineCell());
+        installLogSelectionAndCopy(logListView);
         VBox.setVgrow(logListView, Priority.ALWAYS);
 
         storedErrorsPane = buildStoredErrorsPane();
@@ -343,7 +358,9 @@ public class LogViewerTab extends Tab {
         storedErrorsListView = new ListView<>(storedErrors);
         storedErrorsListView.setPrefHeight(140);
         storedErrorsListView.getStyleClass().add("log-list");
+        storedErrorsListView.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
         storedErrorsListView.setCellFactory(lv -> new LogLineCell());
+        installCopyShortcutAndMenu(storedErrorsListView);
         storedErrorsListView.setOnMouseClicked(e -> {
             LogLine selected = storedErrorsListView.getSelectionModel().getSelectedItem();
             if (selected != null) {
@@ -614,6 +631,86 @@ public class LogViewerTab extends Tab {
         updateStoredErrorsButton();
         updateTabTitle();
         updateStats();
+    }
+
+    private void installLogSelectionAndCopy(ListView<LogLine> listView) {
+        KeyCombination ctrlC = new KeyCodeCombination(KeyCode.C, KeyCombination.CONTROL_DOWN);
+        KeyCombination ctrlA = new KeyCodeCombination(KeyCode.A, KeyCombination.CONTROL_DOWN);
+        listView.setOnKeyPressed(e -> {
+            if (ctrlC.match(e)) {
+                copyLogsToClipboard(false);
+                e.consume();
+            } else if (ctrlA.match(e)) {
+                listView.getSelectionModel().selectAll();
+                e.consume();
+            }
+        });
+
+        MenuItem copySelected = new MenuItem("Copy Selected (Ctrl+C)");
+        copySelected.setOnAction(e -> copyLogsToClipboard(false));
+
+        MenuItem copyWithLineNums = new MenuItem("Copy Selected with Line Numbers");
+        copyWithLineNums.setOnAction(e -> copyLogsToClipboard(true));
+
+        MenuItem copyAllVisible = new MenuItem("Copy All Visible Lines");
+        copyAllVisible.setOnAction(e -> copyAllVisibleToClipboard());
+
+        MenuItem selectAll = new MenuItem("Select All (Ctrl+A)");
+        selectAll.setOnAction(e -> listView.getSelectionModel().selectAll());
+
+        listView.setContextMenu(new ContextMenu(copySelected, copyWithLineNums, copyAllVisible, selectAll));
+    }
+
+    private void installCopyShortcutAndMenu(ListView<LogLine> listView) {
+        KeyCombination ctrlC = new KeyCodeCombination(KeyCode.C, KeyCombination.CONTROL_DOWN);
+        listView.setOnKeyPressed(e -> {
+            if (ctrlC.match(e)) {
+                copySelectedItemsFrom(listView, false);
+                e.consume();
+            }
+        });
+        MenuItem copyItem = new MenuItem("Copy Selected (Ctrl+C)");
+        copyItem.setOnAction(e -> copySelectedItemsFrom(listView, false));
+        listView.setContextMenu(new ContextMenu(copyItem));
+    }
+
+    private void copyLogsToClipboard(boolean includeLineNumbers) {
+        List<LogLine> selected = logListView.getSelectionModel().getSelectedItems();
+        if (selected == null || selected.isEmpty()) {
+            copyAllVisibleToClipboard();
+            return;
+        }
+        copyLinesToClipboard(selected, includeLineNumbers);
+    }
+
+    private void copySelectedItemsFrom(ListView<LogLine> listView, boolean includeLineNumbers) {
+        List<LogLine> selected = listView.getSelectionModel().getSelectedItems();
+        if (selected != null && !selected.isEmpty()) {
+            copyLinesToClipboard(selected, includeLineNumbers);
+        }
+    }
+
+    private void copyAllVisibleToClipboard() {
+        if (!filteredLogLines.isEmpty()) {
+            copyLinesToClipboard(filteredLogLines, false);
+        }
+    }
+
+    private static void copyLinesToClipboard(List<LogLine> lines, boolean includeLineNumbers) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            LogLine line = lines.get(i);
+            if (i > 0) {
+                sb.append('\n');
+            }
+            if (includeLineNumbers) {
+                sb.append(line.lineNumber()).append(": ");
+            }
+            sb.append(line.rawText());
+        }
+        ClipboardContent content = new ClipboardContent();
+        content.putString(sb.toString());
+        Clipboard.getSystemClipboard().setContent(content);
     }
 
     private void exportFilteredLogs() {
