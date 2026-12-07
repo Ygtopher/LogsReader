@@ -76,6 +76,7 @@ public class ServiceLogScanner {
                   PHP_VER=$(php-fpm -v 2>/dev/null | head -n1 | grep -oE "[0-9]+\\.[0-9]+(\\.[0-9]+)*" | head -n1)
                 fi
                 PHP_MM=$(echo "$PHP_VER" | cut -d. -f1,2)
+                PHP_NODOT=$(echo "$PHP_MM" | tr -d ".")
                 PHP_DIR=""
                 PHP_FILES=""
                 if command -v php >/dev/null 2>&1; then
@@ -86,7 +87,14 @@ public class ServiceLogScanner {
                   fi
                 fi
                 if [ -z "$PHP_DIR" ]; then
-                  for d in "/var/log/php-fpm" "/var/log/php" "/var/log/php${PHP_MM}"; do
+                  FPM_LOG=$(grep -hE "^[[:space:]]*(php_admin_value\\[error_log\\]|error_log)[[:space:]]*=" /etc/php-fpm.conf /etc/php-fpm.d/*.conf /etc/opt/remi/*/php-fpm.conf /etc/opt/remi/*/php-fpm.d/*.conf 2>/dev/null | head -n1 | sed "s/.*=[[:space:]]*//" | tr -d "\\"' ")
+                  if [ -n "$FPM_LOG" ] && [ "$FPM_LOG" != "syslog" ] && [ -f "$FPM_LOG" ]; then
+                    PHP_DIR=$(dirname "$FPM_LOG")
+                    PHP_FILES=$(basename "$FPM_LOG")
+                  fi
+                fi
+                if [ -z "$PHP_DIR" ]; then
+                  for d in "/var/log/php-fpm" "/var/log/php" "/var/log/php${PHP_MM}" "/var/opt/remi/php${PHP_NODOT}/log/php-fpm"; do
                     if [ -n "$d" ] && [ -d "$d" ]; then
                       PHP_DIR="$d"
                       PHP_FILES=$(ls -1 "$d" 2>/dev/null | head -n 10 | tr "\\n" "," | sed "s/,$//")
@@ -95,13 +103,17 @@ public class ServiceLogScanner {
                   done
                 fi
                 if [ -z "$PHP_DIR" ]; then
-                  for f in "/var/log/php${PHP_MM}-fpm.log" "/var/log/php-fpm.log" "/var/log/php_errors.log"; do
+                  for f in "/var/log/php${PHP_MM}-fpm.log" "/var/log/php-fpm.log" "/var/log/php_errors.log" "/var/log/php-error.log"; do
                     if [ -f "$f" ]; then
                       PHP_DIR="/var/log"
                       PHP_FILES=$(basename "$f")
                       break
                     fi
                   done
+                fi
+                if [ -z "$PHP_DIR" ] && [ -n "$HTTPD_DIR" ]; then
+                  PHP_DIR="$HTTPD_DIR"
+                  PHP_FILES="$HTTPD_FILES"
                 fi
                 PHP_INST="0"; if [ -n "$PHP_VER" ] || [ -n "$PHP_DIR" ]; then PHP_INST="1"; fi
                 echo "PHP|${PHP_INST}|${PHP_VER}|${PHP_DIR}|${PHP_FILES}"
