@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.5] - 2026-12-07
+
+### Fixed
+- **PostgreSQL 9.x Log Detection**: Updated `ServiceLogScanner` to check `major.minor` version folders (e.g., `/var/lib/pgsql/9.6/data/pg_log`) and both `log` and `pg_log` directories.
+
 ## [1.7.4] - 2026-12-07
 
 ### Added
