@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.5.4] - 2026-12-07
+
+### Added
+- Added `< Back`, `Forward >`, and `Up` directory history navigation buttons plus a `..` parent directory entry in the Remote Files (SFTP) browser.
+
 ## [1.5.3] - 2026-12-07
 
 ### Fixed
