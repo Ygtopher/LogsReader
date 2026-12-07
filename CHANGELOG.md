@@ -2,6 +2,13 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.5.1] - 2026-12-07
+
+### Fixed
+- Added automatic `sudo` fallback (`sudo ls` / `sudo cat`) when SFTP directory listing or file download hits `Permission denied` on restricted directories such as `/var/log/httpd`, `/var/lib/pgsql/*/data/log`, and `/var/log/php-fpm`.
+- Service scanner now runs with `sudo` when enabled on the server profile so restricted service log directories are detected.
+- Widened the Server Profiles sidebar and prevented `+ New`, `Edit`, `Star`, and `Delete` button labels from truncating.
+
 ## [1.5.0] - 2026-12-06
 
 ### Added
