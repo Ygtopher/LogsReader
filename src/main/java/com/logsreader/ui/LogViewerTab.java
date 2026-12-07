@@ -3,6 +3,7 @@ package com.logsreader.ui;
 import com.logsreader.model.LogLevel;
 import com.logsreader.model.LogLine;
 import com.logsreader.service.LogFilter;
+import com.logsreader.service.NotificationService;
 import com.logsreader.service.SshService;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -51,6 +52,7 @@ import java.util.function.Consumer;
  */
 public class LogViewerTab extends Tab {
     private static final int MAX_BUFFERED_LINES = 50_000;
+    private static final long INITIAL_BURST_GRACE_MS = 1_800L;
 
     public enum StreamMode {
         FILE,
@@ -59,6 +61,7 @@ public class LogViewerTab extends Tab {
     }
 
     private final SshService sshService;
+    private final NotificationService notificationService;
     private final StreamMode streamMode;
     private final String targetName;
     private final String baseTitle;
@@ -73,6 +76,7 @@ public class LogViewerTab extends Tab {
     private SshService.TailHandle activeTail;
     private Timeline flushTimeline;
     private boolean tailPaused = false;
+    private long tailStartedAtMillis = 0L;
 
     private long errorCount = 0;
     private long warnCount = 0;
@@ -84,6 +88,7 @@ public class LogViewerTab extends Tab {
     private CheckBox groupStackCheck;
     private ToggleButton pauseResumeBtn;
     private CheckBox autoScrollCheck;
+    private ToggleButton notifyBtn;
     private ToggleButton pinBtn;
     private TextField searchField;
     private ToggleButton regexToggle;
@@ -96,6 +101,7 @@ public class LogViewerTab extends Tab {
 
     public LogViewerTab(
             SshService sshService,
+            NotificationService notificationService,
             StreamMode streamMode,
             String targetName,
             boolean initiallyPinned,
@@ -103,6 +109,7 @@ public class LogViewerTab extends Tab {
             Consumer<LogViewerTab> onMoveToSplit
     ) {
         this.sshService = sshService;
+        this.notificationService = notificationService;
         this.streamMode = streamMode;
         this.targetName = targetName;
 
@@ -168,6 +175,12 @@ public class LogViewerTab extends Tab {
         autoScrollCheck = new CheckBox("Auto-scroll");
         autoScrollCheck.setSelected(true);
 
+        boolean isArchive = streamMode == StreamMode.FILE && targetName.endsWith(".gz");
+        notifyBtn = new ToggleButton("Notify");
+        notifyBtn.setSelected(!isArchive);
+        notifyBtn.setDisable(isArchive);
+        notifyBtn.setTooltip(new Tooltip("Show Windows desktop notification when new ERROR lines arrive"));
+
         pinBtn = new ToggleButton(initiallyPinned ? "Pinned" : "Pin");
         pinBtn.setSelected(initiallyPinned);
         pinBtn.setVisible(streamMode == StreamMode.FILE);
@@ -206,6 +219,7 @@ public class LogViewerTab extends Tab {
                 reloadBtn,
                 pauseResumeBtn,
                 autoScrollCheck,
+                notifyBtn,
                 pinBtn,
                 splitBtn,
                 clearBtn,
@@ -293,6 +307,7 @@ public class LogViewerTab extends Tab {
         String raw;
         int count = 0;
         long newErrors = 0;
+        String latestErrorText = null;
         while (count < 500 && (raw = incomingQueue.poll()) != null) {
             LogLine parsed = LogLine.of(lineCounter.incrementAndGet(), raw);
             batch.add(parsed);
@@ -300,6 +315,7 @@ public class LogViewerTab extends Tab {
                 case ERROR -> {
                     errorCount++;
                     newErrors++;
+                    latestErrorText = parsed.rawText();
                 }
                 case WARN -> warnCount++;
                 case INFO -> infoCount++;
@@ -319,9 +335,15 @@ public class LogViewerTab extends Tab {
             }
             allLogLines.remove(0, excess);
         }
-        if (newErrors > 0 && !isSelected()) {
-            unreadErrors += newErrors;
-            updateTabTitle();
+        if (newErrors > 0) {
+            if (!isSelected()) {
+                unreadErrors += newErrors;
+                updateTabTitle();
+            }
+            boolean pastInitialBurst = (System.currentTimeMillis() - tailStartedAtMillis) > INITIAL_BURST_GRACE_MS;
+            if (pastInitialBurst && notificationService != null && notifyBtn.isSelected()) {
+                notificationService.notifyError(getTargetKey(), baseTitle, newErrors, latestErrorText);
+            }
         }
         updateStats();
         if (autoScrollCheck.isSelected() && !filteredLogLines.isEmpty()) {
@@ -375,6 +397,7 @@ public class LogViewerTab extends Tab {
         clearLogs();
 
         tailPaused = false;
+        tailStartedAtMillis = System.currentTimeMillis();
         pauseResumeBtn.setSelected(false);
         pauseResumeBtn.setText("Pause");
         boolean isArchive = streamMode == StreamMode.FILE && targetName.endsWith(".gz");

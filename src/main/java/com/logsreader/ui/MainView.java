@@ -3,6 +3,7 @@ package com.logsreader.ui;
 import com.logsreader.model.AuthType;
 import com.logsreader.model.ServerProfile;
 import com.logsreader.service.AppVersion;
+import com.logsreader.service.NotificationService;
 import com.logsreader.service.ProfileSearchHelper;
 import com.logsreader.service.ProfileStore;
 import com.logsreader.service.UpdateService;
@@ -62,6 +63,7 @@ public class MainView {
     private final BorderPane root = new BorderPane();
     private final ProfileStore profileStore = new ProfileStore();
     private final UpdateService updateService = new UpdateService();
+    private final NotificationService notificationService = new NotificationService();
     private final ExecutorService executor = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "logs-reader-worker");
         t.setDaemon(true);
@@ -115,6 +117,7 @@ public class MainView {
             }
             connectionsTabPane.getTabs().clear();
         }
+        notificationService.dispose();
         executor.shutdownNow();
     }
 
@@ -419,7 +422,7 @@ public class MainView {
         rebuildProfileTree();
         saveProfiles();
 
-        ConnectionTab tab = new ConnectionTab(sessionProfile, executor, updated -> {
+        ConnectionTab tab = new ConnectionTab(sessionProfile, executor, notificationService, updated -> {
             selected.setPinnedLogPaths(updated.getPinnedLogPaths());
             saveProfiles();
         });

@@ -4,6 +4,7 @@ import com.logsreader.model.DetectedService;
 import com.logsreader.model.RemoteFileItem;
 import com.logsreader.model.ServerProfile;
 import com.logsreader.model.ServiceType;
+import com.logsreader.service.NotificationService;
 import com.logsreader.service.ServiceLogScanner;
 import com.logsreader.service.SshService;
 import javafx.application.Platform;
@@ -49,6 +50,7 @@ import java.util.function.Consumer;
 public class ConnectionTab extends Tab {
     private final ServerProfile profile;
     private final ExecutorService executor;
+    private final NotificationService notificationService;
     private final Consumer<ServerProfile> onProfileChanged;
     private final SshService sshService = new SshService();
     private final ServiceLogScanner serviceScanner = new ServiceLogScanner();
@@ -77,9 +79,15 @@ public class ConnectionTab extends Tab {
     private Label emptyLogsPlaceholder;
     private Label messageLabel;
 
-    public ConnectionTab(ServerProfile profile, ExecutorService executor, Consumer<ServerProfile> onProfileChanged) {
+    public ConnectionTab(
+            ServerProfile profile,
+            ExecutorService executor,
+            NotificationService notificationService,
+            Consumer<ServerProfile> onProfileChanged
+    ) {
         this.profile = profile;
         this.executor = executor;
+        this.notificationService = notificationService;
         this.onProfileChanged = onProfileChanged;
         this.currentRemoteDir = profile.getDefaultLogPath();
 
@@ -611,6 +619,7 @@ public class ConnectionTab extends Tab {
         boolean pinned = mode == LogViewerTab.StreamMode.FILE && profile.getPinnedLogPaths().contains(target);
         LogViewerTab newTab = new LogViewerTab(
                 sshService,
+                notificationService,
                 mode,
                 target,
                 pinned,
