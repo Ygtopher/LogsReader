@@ -39,6 +39,7 @@ import javafx.scene.control.ListView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -636,7 +637,7 @@ public class MainView {
     }
 
     private VBox buildGlobalErrorsPane() {
-        Label header = new Label("GLOBAL ERROR INBOX (click [xN] to expand occurrences, or click any error to jump)");
+        Label header = new Label("GLOBAL ERROR INBOX (click [xN] to expand, Ctrl+Click any error to jump to line)");
         header.getStyleClass().add("section-header");
 
         Button exportBtn = new Button("Export Report");
@@ -718,7 +719,7 @@ public class MainView {
             }
         });
         globalErrorsTreeView.setOnMouseClicked(e -> {
-            if (isClickOnDisclosureArrow(e.getTarget())) {
+            if (e.getButton() != MouseButton.PRIMARY || isClickOnDisclosureArrow(e.getTarget())) {
                 return;
             }
             TreeItem<Object> selectedItem = globalErrorsTreeView.getSelectionModel().getSelectedItem();
@@ -727,10 +728,10 @@ public class MainView {
             }
             Object val = selectedItem.getValue();
             if (val instanceof ErrorEntry entry) {
-                if (entry.getOccurrences().size() > 1) {
-                    selectedItem.setExpanded(!selectedItem.isExpanded());
-                } else {
+                if (e.isControlDown() || entry.getOccurrences().size() <= 1) {
                     jumpToErrorTarget(entry.getConnectionId(), entry.getSourceKey(), entry.getLatestLineNumber());
+                } else {
+                    selectedItem.setExpanded(!selectedItem.isExpanded());
                 }
             } else if (val instanceof OccurrenceNode occNode) {
                 ErrorEntry parent = occNode.parent();
