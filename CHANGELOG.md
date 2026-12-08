@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.6] - 2026-12-08
+
+### Added
+- **Ctrl + Left Click Jump in Global Error Inbox**: Holding `Ctrl` and left-clicking any error row (including grouped `[xN]` entries) jumps directly to that error line in the logs, while a normal left click expands/collapses grouped occurrences.
+
 ## [1.7.5] - 2026-12-07
 
 ### Fixed
