@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.9] - 2026-12-15
+
+### Fixed
+- **Complete Multi-Line Log Blocks After Clear**: Drained any already-queued incoming log lines in `LogViewerTab.clearLogsView()` before recording `clearedBeforeLineNumber`, and raised the per-tick flush batch limit to `5,000` lines so newly generated multi-line log blocks appear complete and in order without pre-clear fragments leaking into the cleared view.
+
 ## [1.7.8] - 2026-12-15
 
 ### Fixed
