@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.7] - 2026-12-15
+
+### Added
+- **Non-Destructive Clear & Restore**: Clicking **Clear** in `LogViewerTab` hides previous lines without deleting them from memory, and a **Restore (N)** button brings all hidden lines back in one click.
+
 ## [1.7.6] - 2026-12-08
 
 ### Added
