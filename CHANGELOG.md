@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.10] - 2026-12-15
+
+### Fixed
+- **Immediate Trailing Log Line Flush**: Replaced blocking `BufferedReader.readLine()` in `SshService` live tail streaming with `readStreamLines(...)`, flushing trailing lines without a terminating newline after 150 ms of stream inactivity so the final line of a log block appears immediately with its own logs instead of waiting for the next log entry.
+
 ## [1.7.9] - 2026-12-15
 
 ### Fixed
