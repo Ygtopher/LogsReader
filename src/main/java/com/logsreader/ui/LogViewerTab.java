@@ -61,6 +61,7 @@ import java.util.function.Consumer;
  */
 public class LogViewerTab extends Tab {
     private static final int DEFAULT_MAX_BUFFERED_LINES = 50_000;
+    private static final int NORMAL_FLUSH_BATCH_LIMIT = 5_000;
     private static final String INFINITY_OPTION = "All (Infinity)";
     private static final long INITIAL_BURST_GRACE_MS = 1_800L;
 
@@ -451,6 +452,13 @@ public class LogViewerTab extends Tab {
         if (tailPaused || incomingQueue.isEmpty()) {
             return;
         }
+        drainIncomingLines(NORMAL_FLUSH_BATCH_LIMIT, false);
+    }
+
+    private void drainIncomingLines(int maxLines, boolean suppressNotifications) {
+        if (incomingQueue.isEmpty()) {
+            return;
+        }
         List<LogLine> batch = new ArrayList<>();
         String raw;
         int count = 0;
@@ -458,7 +466,7 @@ public class LogViewerTab extends Tab {
         long latestAlertLineNum = -1;
         String latestAlertText = null;
         boolean pastInitialBurst = (System.currentTimeMillis() - tailStartedAtMillis) > INITIAL_BURST_GRACE_MS;
-        while (count < 500 && (raw = incomingQueue.poll()) != null) {
+        while (count < maxLines && (raw = incomingQueue.poll()) != null) {
             LogLine parsed = LogLine.of(lineCounter.incrementAndGet(), raw);
             batch.add(parsed);
             switch (parsed.level()) {
@@ -504,7 +512,7 @@ public class LogViewerTab extends Tab {
                 unreadErrors += newAlerts;
                 updateTabTitle();
             }
-            if (pastInitialBurst && notificationService != null && notifyBtn.isSelected()) {
+            if (!suppressNotifications && pastInitialBurst && notificationService != null && notifyBtn.isSelected()) {
                 Window w = getWindow();
                 boolean focusedHere = isSelected() && w != null && w.isFocused();
                 notificationService.notifyAlert(
@@ -665,6 +673,9 @@ public class LogViewerTab extends Tab {
     }
 
     private void clearLogsView() {
+        // Drain any already-received lines before capturing the clear watermark so
+        // pre-clear lines or partial multi-line blocks cannot leak into the cleared view.
+        drainIncomingLines(Integer.MAX_VALUE, true);
         clearedBeforeLineNumber = lineCounter.get();
         refreshFilteredView();
         updateRestoreButton();
