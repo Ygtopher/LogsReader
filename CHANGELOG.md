@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.7.8] - 2026-12-15
+
+### Fixed
+- **Updater Reliability**: Switched silent in-place updates to a dedicated `apply-update.ps1` script launched via `wscript.exe`, added exact PID wait and old-JAR cleanup, fixed `%LOCALAPPDATA%` relaunch path expansion, and cached detected release info on the **Update** button.
+
 ## [1.7.7] - 2026-12-15
 
 ### Added
