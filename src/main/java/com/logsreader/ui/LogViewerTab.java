@@ -92,6 +92,7 @@ public class LogViewerTab extends Tab {
     private boolean tailPaused = false;
     private long tailStartedAtMillis = 0L;
     private int activeBufferLimit = DEFAULT_MAX_BUFFERED_LINES;
+    private long clearedBeforeLineNumber = 0L;
 
     private long errorCount = 0;
     private long warnCount = 0;
@@ -109,6 +110,7 @@ public class LogViewerTab extends Tab {
     private VBox storedErrorsPane;
     private ListView<LogLine> storedErrorsListView;
     private ToggleButton pinBtn;
+    private Button restoreBtn;
     private TextField searchField;
     private ToggleButton regexToggle;
     private ToggleButton caseToggle;
@@ -244,7 +246,13 @@ public class LogViewerTab extends Tab {
         });
 
         Button clearBtn = new Button("Clear");
-        clearBtn.setOnAction(e -> clearLogs());
+        clearBtn.setTooltip(new Tooltip("Clear the view without deleting buffered logs (use Restore to bring them back)"));
+        clearBtn.setOnAction(e -> clearLogsView());
+
+        restoreBtn = new Button("Restore");
+        restoreBtn.setDisable(true);
+        restoreBtn.setTooltip(new Tooltip("Restore previously cleared log lines"));
+        restoreBtn.setOnAction(e -> restoreClearedLogs());
 
         Button copyBtn = new Button("Copy");
         copyBtn.setTooltip(new Tooltip("Copy selected log lines (or all visible if none selected) [Ctrl+C]"));
@@ -270,6 +278,7 @@ public class LogViewerTab extends Tab {
                 pinBtn,
                 splitBtn,
                 clearBtn,
+                restoreBtn,
                 copyBtn,
                 exportBtn
         );
@@ -395,7 +404,11 @@ public class LogViewerTab extends Tab {
 
         int idx = indexOfLine(filteredLogLines, target.lineNumber());
         if (idx < 0) {
-            // Ensure ERROR level is enabled and clear query if the target line was filtered out
+            // Restore cleared view if needed, ensure ERROR level is enabled, and clear query
+            if (target.lineNumber() <= clearedBeforeLineNumber) {
+                clearedBeforeLineNumber = 0L;
+                updateRestoreButton();
+            }
             logFilter.setLevelEnabled(target.level(), true);
             if (!searchField.getText().isEmpty()) {
                 searchField.clear();
@@ -542,6 +555,9 @@ public class LogViewerTab extends Tab {
     }
 
     private boolean computeVisibility(LogLine line, boolean parentVisible, Instant now) {
+        if (line.lineNumber() <= clearedBeforeLineNumber) {
+            return false;
+        }
         if (logFilter.isGroupStackTraces() && line.stackTraceContinuation() && parentVisible) {
             return true;
         }
@@ -648,16 +664,46 @@ public class LogViewerTab extends Tab {
         streamStateLabel.setText(tailPaused ? "PAUSED" : "LIVE");
     }
 
+    private void clearLogsView() {
+        clearedBeforeLineNumber = lineCounter.get();
+        refreshFilteredView();
+        updateRestoreButton();
+    }
+
+    private void restoreClearedLogs() {
+        clearedBeforeLineNumber = 0L;
+        refreshFilteredView();
+        updateRestoreButton();
+    }
+
+    private void updateRestoreButton() {
+        if (restoreBtn == null) {
+            return;
+        }
+        if (clearedBeforeLineNumber > 0) {
+            long hiddenCount = allLogLines.stream()
+                    .filter(l -> l.lineNumber() <= clearedBeforeLineNumber)
+                    .count();
+            restoreBtn.setDisable(hiddenCount == 0);
+            restoreBtn.setText(hiddenCount > 0 ? "Restore (" + hiddenCount + ")" : "Restore");
+        } else {
+            restoreBtn.setDisable(true);
+            restoreBtn.setText("Restore");
+        }
+    }
+
     private void clearLogs() {
         incomingQueue.clear();
         visibleLineNumbers.clear();
         allLogLines.clear();
         storedErrors.clear();
+        clearedBeforeLineNumber = 0L;
         lineCounter.set(0);
         errorCount = 0;
         warnCount = 0;
         infoCount = 0;
         unreadErrors = 0;
+        updateRestoreButton();
         updateStoredErrorsButton();
         updateTabTitle();
         updateStats();
