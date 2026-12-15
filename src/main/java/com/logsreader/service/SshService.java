@@ -15,6 +15,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +33,7 @@ import java.util.function.Consumer;
  */
 public class SshService implements AutoCloseable {
     private static final int CONNECT_TIMEOUT_MS = 12_000;
+    private static final long PARTIAL_LINE_IDLE_MS = 150L;
 
     private Session bastionSession;
     private Session session;
@@ -411,10 +413,7 @@ public class SshService implements AutoCloseable {
         Thread readerThread = new Thread(() -> {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(stdout, StandardCharsets.UTF_8));
                  BufferedReader errReader = new BufferedReader(new InputStreamReader(stderr, StandardCharsets.UTF_8))) {
-                String line;
-                while (!stopped.get() && (line = reader.readLine()) != null) {
-                    onLine.accept(line);
-                }
+                readStreamLines(reader, stopped, onLine, PARTIAL_LINE_IDLE_MS);
                 if (!stopped.get()) {
                     String errLine = errReader.readLine();
                     if (errLine != null && !errLine.isBlank()) {
@@ -436,6 +435,78 @@ public class SshService implements AutoCloseable {
         readerThread.start();
 
         return new TailHandle(channel, stopped, readerThread);
+    }
+
+    /**
+     * Reads lines from a live stream and flushes a trailing partial line (one without a
+     * terminating newline) after {@code partialLineIdleMs} of inactivity so the final line
+     * of a log block appears immediately instead of waiting for the next log entry.
+     */
+    static void readStreamLines(
+            Reader reader,
+            AtomicBoolean stopped,
+            Consumer<String> onLine,
+            long partialLineIdleMs
+    ) throws IOException {
+        StringBuilder currentLine = new StringBuilder();
+        boolean skipNextLf = false;
+        boolean awaitingTerminatorAfterPartialFlush = false;
+
+        while (!stopped.get()) {
+            if (currentLine.length() > 0 && !reader.ready()) {
+                long deadline = System.currentTimeMillis() + partialLineIdleMs;
+                while (!stopped.get() && !reader.ready() && System.currentTimeMillis() < deadline) {
+                    try {
+                        Thread.sleep(20L);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+                if (stopped.get()) {
+                    break;
+                }
+                if (!reader.ready()) {
+                    onLine.accept(currentLine.toString());
+                    currentLine.setLength(0);
+                    awaitingTerminatorAfterPartialFlush = true;
+                    continue;
+                }
+            }
+
+            int ch = reader.read();
+            if (ch == -1) {
+                break;
+            }
+            if (ch == '\r') {
+                if (awaitingTerminatorAfterPartialFlush) {
+                    awaitingTerminatorAfterPartialFlush = false;
+                } else {
+                    onLine.accept(currentLine.toString());
+                    currentLine.setLength(0);
+                }
+                skipNextLf = true;
+                continue;
+            }
+            if (ch == '\n') {
+                if (skipNextLf) {
+                    skipNextLf = false;
+                } else if (awaitingTerminatorAfterPartialFlush) {
+                    awaitingTerminatorAfterPartialFlush = false;
+                } else {
+                    onLine.accept(currentLine.toString());
+                    currentLine.setLength(0);
+                }
+                continue;
+            }
+            skipNextLf = false;
+            awaitingTerminatorAfterPartialFlush = false;
+            currentLine.append((char) ch);
+        }
+
+        if (!stopped.get() && currentLine.length() > 0) {
+            onLine.accept(currentLine.toString());
+        }
     }
 
     private synchronized Session requireConnectedSession() throws JSchException {
