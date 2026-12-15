@@ -100,6 +100,7 @@ public class MainView {
     private TabPane connectionsTabPane;
     private Label emptyConnectionsLabel;
     private Button checkUpdateBtn;
+    private UpdateService.ReleaseInfo cachedAvailableRelease;
     private Button themeToggleBtn;
 
     public MainView() {
@@ -190,7 +191,13 @@ public class MainView {
         });
 
         checkUpdateBtn = new Button("Check Updates");
-        checkUpdateBtn.setOnAction(e -> checkForUpdatesInBackground(true));
+        checkUpdateBtn.setOnAction(e -> {
+            if (cachedAvailableRelease != null) {
+                promptAndApplyUpdate(cachedAvailableRelease);
+            } else {
+                checkForUpdatesInBackground(true);
+            }
+        });
 
         themeToggleBtn = new Button("Light Mode");
         themeToggleBtn.setOnAction(e -> toggleTheme());
@@ -556,12 +563,14 @@ public class MainView {
                     checkUpdateBtn.setDisable(false);
                     if (maybeUpdate.isPresent()) {
                         UpdateService.ReleaseInfo release = maybeUpdate.get();
+                        cachedAvailableRelease = release;
                         checkUpdateBtn.setText("Update to v" + release.version());
                         checkUpdateBtn.getStyleClass().setAll("button", "primary-button");
                         if (userInitiated) {
                             promptAndApplyUpdate(release);
                         }
                     } else {
+                        cachedAvailableRelease = null;
                         checkUpdateBtn.setText("Check Updates");
                         if (userInitiated) {
                             Alert upToDate = new Alert(Alert.AlertType.INFORMATION,

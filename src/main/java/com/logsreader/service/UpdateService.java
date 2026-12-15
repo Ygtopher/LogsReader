@@ -58,7 +58,7 @@ public class UpdateService {
     }
 
     /**
-     * Queries GitHub Releases API and returns a {@link ReleaseInfo} if a newer version is available.
+     * Queries GitHub Releases API and returns a {@link ReleaseInfo} if a newer version with downloadable assets is available.
      */
     public Optional<ReleaseInfo> checkForUpdate(String currentVersion) throws IOException, InterruptedException {
         URI uri = URI.create("https://api.github.com/repos/" + repoSlug + "/releases/latest");
@@ -73,12 +73,15 @@ public class UpdateService {
         if (response.statusCode() == 404) {
             return Optional.empty();
         }
+        if (response.statusCode() == 403) {
+            throw new IOException("GitHub API rate limit reached (HTTP 403). Please try again in a few minutes.");
+        }
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IOException("GitHub API returned HTTP " + response.statusCode());
         }
 
         ReleaseInfo info = parseReleaseJson(response.body());
-        if (info == null || !isNewerVersion(info.version(), currentVersion)) {
+        if (info == null || !isNewerVersion(info.version(), currentVersion) || !info.hasDownloadableAsset()) {
             return Optional.empty();
         }
         return Optional.of(info);
@@ -162,7 +165,7 @@ public class UpdateService {
 
     /**
      * Downloads the smallest compatible update asset and applies it silently via {@code wscript.exe}
-     * without opening a CMD window, then relaunches the app.
+     * + PowerShell without opening a CMD window, then relaunches the app.
      */
     public void downloadAndApplyUpdate(
             ReleaseInfo release,
@@ -170,6 +173,7 @@ public class UpdateService {
             Runnable onBeforeExit
     ) throws IOException, InterruptedException {
         Path updateDir = Files.createTempDirectory("linux-logs-reader-update-");
+        long currentPid = ProcessHandle.current().pid();
         String currentExe = ProcessHandle.current().info().command().orElse("");
         boolean isPackagedExe = currentExe.toLowerCase().endsWith("linuxlogsreader.exe");
 
@@ -178,16 +182,15 @@ public class UpdateService {
             Path appZipPath = updateDir.resolve("LinuxLogsReader-" + release.version() + "-app.zip");
             downloadFile(release.appZipUrl(), appZipPath, onProgress);
 
-            Path appDir = Path.of(currentExe).getParent();
-            String psCommand = "Expand-Archive -Path '" + appZipPath.toAbsolutePath()
-                    + "' -DestinationPath '" + appDir.toAbsolutePath() + "' -Force";
+            Path appRoot = Path.of(currentExe).getParent();
+            String psScript = "$ErrorActionPreference = 'Stop'\r\n"
+                    + "Wait-Process -Id " + currentPid + " -Timeout 15 -ErrorAction SilentlyContinue\r\n"
+                    + "Start-Sleep -Milliseconds 300\r\n"
+                    + "Remove-Item -Path '" + escapePs(appRoot.resolve("app").toString()) + "\\linux-logs-reader-*.jar' -Force -ErrorAction SilentlyContinue\r\n"
+                    + "Expand-Archive -Path '" + escapePs(appZipPath.toAbsolutePath().toString()) + "' -DestinationPath '" + escapePs(appRoot.toAbsolutePath().toString()) + "' -Force\r\n"
+                    + "Start-Process -FilePath '" + escapePs(currentExe) + "'\r\n";
 
-            String vbs = waitForProcessExitVbs("LinuxLogsReader.exe")
-                    + "Set shell = CreateObject(\"WScript.Shell\")\r\n"
-                    + "shell.Run \"powershell.exe -NoProfile -WindowStyle Hidden -Command \"\"" + psCommand + "\"\"\", 0, True\r\n"
-                    + "shell.Run \"\"\"" + currentExe + "\"\"\", 1, False\r\n";
-
-            launchHiddenVbs(updateDir, vbs);
+            launchHiddenPsUpdate(updateDir, psScript);
             onBeforeExit.run();
             return;
         }
@@ -197,16 +200,18 @@ public class UpdateService {
             Path installerPath = updateDir.resolve("LinuxLogsReader-Setup-" + release.version() + ".exe");
             downloadFile(release.setupExeUrl(), installerPath, onProgress);
 
-            String relaunchExe = isPackagedExe
-                    ? currentExe
-                    : "%LOCALAPPDATA%\\Programs\\Linux Logs Reader\\LinuxLogsReader.exe";
+            String relaunchExpr = isPackagedExe
+                    ? "'" + escapePs(currentExe) + "'"
+                    : "\"$env:LOCALAPPDATA\\Programs\\Linux Logs Reader\\LinuxLogsReader.exe\"";
 
-            String vbs = waitForProcessExitVbs("LinuxLogsReader.exe")
-                    + "Set shell = CreateObject(\"WScript.Shell\")\r\n"
-                    + "shell.Run \"\"\"" + installerPath.toAbsolutePath() + "\"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS\", 0, True\r\n"
-                    + "shell.Run \"\"\"" + relaunchExe + "\"\"\", 1, False\r\n";
+            String psScript = "$ErrorActionPreference = 'Stop'\r\n"
+                    + "Wait-Process -Id " + currentPid + " -Timeout 15 -ErrorAction SilentlyContinue\r\n"
+                    + "Start-Sleep -Milliseconds 300\r\n"
+                    + "Start-Process -FilePath '" + escapePs(installerPath.toAbsolutePath().toString()) + "' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/FORCECLOSEAPPLICATIONS' -Wait\r\n"
+                    + "$exe = " + relaunchExpr + "\r\n"
+                    + "if (Test-Path $exe) { Start-Process -FilePath $exe }\r\n";
 
-            launchHiddenVbs(updateDir, vbs);
+            launchHiddenPsUpdate(updateDir, psScript);
             onBeforeExit.run();
             return;
         }
@@ -216,19 +221,16 @@ public class UpdateService {
             Path zipPath = updateDir.resolve("LinuxLogsReader-" + release.version() + ".zip");
             downloadFile(release.portableZipUrl(), zipPath, onProgress);
 
-            Path appDir = Path.of(currentExe).getParent();
+            Path appRoot = Path.of(currentExe).getParent();
             Path extractDir = updateDir.resolve("extracted");
-            String psCommand = "Expand-Archive -Path '" + zipPath.toAbsolutePath()
-                    + "' -DestinationPath '" + extractDir.toAbsolutePath() + "' -Force; "
-                    + "Copy-Item -Path '" + extractDir.toAbsolutePath() + "\\LinuxLogsReader\\*' -Destination '"
-                    + appDir.toAbsolutePath() + "' -Recurse -Force";
+            String psScript = "$ErrorActionPreference = 'Stop'\r\n"
+                    + "Wait-Process -Id " + currentPid + " -Timeout 15 -ErrorAction SilentlyContinue\r\n"
+                    + "Start-Sleep -Milliseconds 300\r\n"
+                    + "Expand-Archive -Path '" + escapePs(zipPath.toAbsolutePath().toString()) + "' -DestinationPath '" + escapePs(extractDir.toAbsolutePath().toString()) + "' -Force\r\n"
+                    + "Copy-Item -Path '" + escapePs(extractDir.toAbsolutePath().toString()) + "\\LinuxLogsReader\\*' -Destination '" + escapePs(appRoot.toAbsolutePath().toString()) + "' -Recurse -Force\r\n"
+                    + "Start-Process -FilePath '" + escapePs(currentExe) + "'\r\n";
 
-            String vbs = waitForProcessExitVbs("LinuxLogsReader.exe")
-                    + "Set shell = CreateObject(\"WScript.Shell\")\r\n"
-                    + "shell.Run \"powershell.exe -NoProfile -WindowStyle Hidden -Command \"\"" + psCommand + "\"\"\", 0, True\r\n"
-                    + "shell.Run \"\"\"" + currentExe + "\"\"\", 1, False\r\n";
-
-            launchHiddenVbs(updateDir, vbs);
+            launchHiddenPsUpdate(updateDir, psScript);
             onBeforeExit.run();
             return;
         }
@@ -236,16 +238,17 @@ public class UpdateService {
         throw new IOException("No compatible Windows update asset found in release v" + release.version());
     }
 
-    private static String waitForProcessExitVbs(String processName) {
-        return "Set wmi = GetObject(\"winmgmts://./root/cimv2\")\r\n"
-                + "For i = 1 To 40\r\n"
-                + "  Set procs = wmi.ExecQuery(\"SELECT ProcessId FROM Win32_Process WHERE Name = '" + processName + "'\")\r\n"
-                + "  If procs.Count = 0 Then Exit For\r\n"
-                + "  WScript.Sleep 250\r\n"
-                + "Next\r\n";
+    private static String escapePs(String value) {
+        return value.replace("'", "''");
     }
 
-    private static void launchHiddenVbs(Path updateDir, String vbs) throws IOException {
+    private static void launchHiddenPsUpdate(Path updateDir, String psScript) throws IOException {
+        Path psFile = updateDir.resolve("apply-update.ps1");
+        Files.writeString(psFile, psScript, StandardCharsets.UTF_8);
+
+        String vbs = "Set shell = CreateObject(\"WScript.Shell\")\r\n"
+                + "shell.Run \"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"\""
+                + psFile.toAbsolutePath() + "\"\"\", 0, False\r\n";
         Path vbsFile = updateDir.resolve("apply-update.vbs");
         Files.writeString(vbsFile, vbs, StandardCharsets.UTF_8);
         new ProcessBuilder("wscript.exe", "//B", "//Nologo", vbsFile.toAbsolutePath().toString()).start();
