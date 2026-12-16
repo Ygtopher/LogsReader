@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.8.0] - 2026-12-16
+
+### Added
+- **Custom Saved Directory Shortcut Buttons**: Added a `Dirs:` section with a `+ Save Dir` button in the `Services:` bar so users can save any remote directory path (such as `/usr/share/adbanking/web/`), jump to it in one click, and rename or remove saved buttons via right-click, persisted per server profile in `profiles.json`.
+
 ## [1.7.10] - 2026-12-15
 
 ### Fixed
