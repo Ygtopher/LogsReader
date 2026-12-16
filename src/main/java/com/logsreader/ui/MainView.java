@@ -476,6 +476,9 @@ public class MainView {
 
         ConnectionTab tab = new ConnectionTab(sessionProfile, executor, notificationService, errorInboxService, updated -> {
             selected.setPinnedLogPaths(updated.getPinnedLogPaths());
+            selected.setSavedDirectories(updated.getSavedDirectories().stream()
+                    .map(d -> new ServerProfile.SavedDirectory(d.getLabel(), d.getPath()))
+                    .toList());
             saveProfiles();
         });
         connectionsTabPane.getTabs().add(tab);
@@ -508,6 +511,9 @@ public class MainView {
         copy.setFavorite(source.isFavorite());
         copy.setLastConnectedEpochMillis(source.getLastConnectedEpochMillis());
         copy.setPinnedLogPaths(source.getPinnedLogPaths());
+        copy.setSavedDirectories(source.getSavedDirectories().stream()
+                .map(d -> new ServerProfile.SavedDirectory(d.getLabel(), d.getPath()))
+                .toList());
         return copy;
     }
 
