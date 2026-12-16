@@ -81,4 +81,25 @@ class ProfileStoreTest {
         assertEquals("access_log", items.get(1).name());
         assertEquals(6789, items.get(1).sizeBytes());
     }
+
+    @Test
+    void savesAndLoadsCustomDirectoryShortcuts() throws IOException {
+        Path file = tempDir.resolve("profiles-dirs.json");
+        ProfileStore store = new ProfileStore(file);
+
+        ServerProfile profile = new ServerProfile("App", "10.0.0.5", 22, "root", AuthType.PASSWORD);
+        ServerProfile.SavedDirectory autoNamed = new ServerProfile.SavedDirectory("", "/usr/share/adbanking/web/");
+        ServerProfile.SavedDirectory customNamed = new ServerProfile.SavedDirectory("ADBanking Logs", "/var/log/adbanking/");
+        profile.setSavedDirectories(List.of(autoNamed, customNamed));
+
+        store.save(List.of(profile));
+        List<ServerProfile> loaded = store.load();
+
+        assertEquals(1, loaded.size());
+        List<ServerProfile.SavedDirectory> dirs = loaded.get(0).getSavedDirectories();
+        assertEquals(2, dirs.size());
+        assertEquals("/usr/share/adbanking/web", dirs.get(0).getPath());
+        assertEquals("web", dirs.get(0).displayLabel());
+        assertEquals("ADBanking Logs", dirs.get(1).displayLabel());
+    }
 }

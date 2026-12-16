@@ -17,18 +17,25 @@ import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ChoiceDialog;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.Separator;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
@@ -64,6 +71,7 @@ public class ConnectionTab extends Tab {
     private String currentRemoteDir;
     private final Deque<String> backHistory = new ArrayDeque<>();
     private final Deque<String> forwardHistory = new ArrayDeque<>();
+    private List<DetectedService> lastDetectedServices = List.of();
     private Label statusBadge;
     private Button reconnectBtn;
     private Button backBtn;
@@ -205,10 +213,11 @@ public class ConnectionTab extends Tab {
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.getStyleClass().add("toolbar-bar");
 
-        servicesBar = new HBox(8, new Label("Services: (connect to scan PostgreSQL, httpd, PHP, Nginx, MySQL, Redis, Docker)"));
+        servicesBar = new HBox(8);
         servicesBar.setAlignment(Pos.CENTER_LEFT);
         servicesBar.getStyleClass().add("toolbar-bar");
         servicesBar.setPadding(new Insets(4, 12, 6, 12));
+        renderServicesBar("Services: (connect to scan PostgreSQL, httpd, PHP, Nginx, MySQL, Redis, Docker)");
 
         VBox headerBox = new VBox(topBar, servicesBar);
 
@@ -411,7 +420,8 @@ public class ConnectionTab extends Tab {
         scanServicesBtn.setDisable(true);
         systemdBtn.setDisable(true);
         dockerBtn.setDisable(true);
-        servicesBar.getChildren().setAll(new Label("Services: (disconnected)"));
+        lastDetectedServices = List.of();
+        renderServicesBar("Services: (disconnected)");
         messageLabel.setText("Disconnected.");
     }
 
@@ -439,29 +449,152 @@ public class ConnectionTab extends Tab {
     }
 
     private void renderDetectedServices(List<DetectedService> detected) {
+        this.lastDetectedServices = detected == null ? List.of() : List.copyOf(detected);
+        renderServicesBar(null);
+    }
+
+    private void renderServicesBar(String statusText) {
         servicesBar.getChildren().clear();
-        servicesBar.getChildren().add(new Label("Services:"));
-        for (DetectedService svc : detected) {
-            Button chip = new Button(svc.summaryLabel());
-            boolean isDocker = svc.type() == ServiceType.DOCKER && svc.installed();
-            boolean hasDir = svc.logDirectory() != null && !svc.logDirectory().isBlank();
-            chip.setDisable(!hasDir && !isDocker);
-            if (isDocker) {
-                String hint = svc.logFiles().isEmpty()
-                        ? "No running containers"
-                        : "Containers: " + String.join(", ", svc.logFiles());
-                chip.setTooltip(new Tooltip("Click to pick a Docker container to stream\n" + hint));
-                chip.setOnAction(e -> pickAndOpenDockerContainer());
-            } else if (hasDir) {
-                String filesHint = svc.logFiles().isEmpty()
-                        ? "No log files listed yet"
-                        : "Files: " + String.join(", ", svc.logFiles());
-                chip.setTooltip(new Tooltip("Click to open " + svc.logDirectory() + "\n" + filesHint));
-                chip.setOnAction(e -> openServiceLogs(svc));
-            } else {
-                chip.setTooltip(new Tooltip("Service or log directory not found on this server"));
+        if (lastDetectedServices.isEmpty()) {
+            servicesBar.getChildren().add(new Label(statusText != null
+                    ? statusText
+                    : "Services: (connect to scan PostgreSQL, httpd, PHP, Nginx, MySQL, Redis, Docker)"));
+        } else {
+            servicesBar.getChildren().add(new Label("Services:"));
+            for (DetectedService svc : lastDetectedServices) {
+                Button chip = new Button(svc.summaryLabel());
+                boolean isDocker = svc.type() == ServiceType.DOCKER && svc.installed();
+                boolean hasDir = svc.logDirectory() != null && !svc.logDirectory().isBlank();
+                chip.setDisable(!hasDir && !isDocker);
+                if (isDocker) {
+                    String hint = svc.logFiles().isEmpty()
+                            ? "No running containers"
+                            : "Containers: " + String.join(", ", svc.logFiles());
+                    chip.setTooltip(new Tooltip("Click to pick a Docker container to stream\n" + hint));
+                    chip.setOnAction(e -> pickAndOpenDockerContainer());
+                } else if (hasDir) {
+                    String filesHint = svc.logFiles().isEmpty()
+                            ? "No log files listed yet"
+                            : "Files: " + String.join(", ", svc.logFiles());
+                    chip.setTooltip(new Tooltip("Click to open " + svc.logDirectory() + "\n" + filesHint));
+                    chip.setOnAction(e -> openServiceLogs(svc));
+                } else {
+                    chip.setTooltip(new Tooltip("Service or log directory not found on this server"));
+                }
+                servicesBar.getChildren().add(chip);
             }
-            servicesBar.getChildren().add(chip);
+        }
+
+        servicesBar.getChildren().add(new Separator(Orientation.VERTICAL));
+        servicesBar.getChildren().add(new Label("Dirs:"));
+        for (ServerProfile.SavedDirectory dir : profile.getSavedDirectories()) {
+            Button dirBtn = new Button(dir.displayLabel());
+            dirBtn.setTooltip(new Tooltip(dir.getPath() + "\nClick to open • Right-click to rename or remove"));
+            dirBtn.setOnAction(e -> openSavedDirectory(dir));
+
+            MenuItem openItem = new MenuItem("Open Directory");
+            openItem.setOnAction(e -> openSavedDirectory(dir));
+
+            MenuItem renameItem = new MenuItem("Rename Label...");
+            renameItem.setOnAction(e -> renameSavedDirectory(dir));
+
+            MenuItem removeItem = new MenuItem("Remove");
+            removeItem.setOnAction(e -> removeSavedDirectory(dir));
+
+            dirBtn.setContextMenu(new ContextMenu(openItem, renameItem, removeItem));
+            servicesBar.getChildren().add(dirBtn);
+        }
+
+        Button addDirBtn = new Button("+ Save Dir");
+        addDirBtn.setTooltip(new Tooltip("Save a custom directory shortcut button (e.g. /usr/share/adbanking/web/)"));
+        addDirBtn.setOnAction(e -> promptAndSaveDirectory());
+        servicesBar.getChildren().add(addDirBtn);
+    }
+
+    private void openSavedDirectory(ServerProfile.SavedDirectory dir) {
+        if (!sshService.isConnected()) {
+            showError("Not Connected", "Connect to the server first to open " + dir.getPath());
+            return;
+        }
+        if (filesPanelToggle != null && !filesPanelToggle.isSelected()) {
+            filesPanelToggle.setSelected(true);
+            setFilesPanelVisible(true);
+        }
+        navigateToDirectory(dir.getPath());
+    }
+
+    private void promptAndSaveDirectory() {
+        Dialog<ServerProfile.SavedDirectory> dialog = new Dialog<>();
+        dialog.initOwner(getWindow());
+        dialog.setTitle("Save Directory Shortcut");
+        dialog.setHeaderText("Add a quick-access directory button to this server's bar");
+
+        ButtonType saveType = new ButtonType("Save", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(saveType, ButtonType.CANCEL);
+
+        String defaultPath = (pathField != null && !pathField.getText().isBlank())
+                ? pathField.getText().trim()
+                : (currentRemoteDir != null ? currentRemoteDir : "/var/log");
+        TextField dirPathField = new TextField(defaultPath);
+        dirPathField.setPromptText("/usr/share/adbanking/web/");
+        dirPathField.setPrefWidth(340);
+
+        TextField labelField = new TextField();
+        labelField.setPromptText("Optional button name (auto from folder if blank)");
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(10);
+        grid.setPadding(new Insets(12));
+        grid.add(new Label("Directory Path:"), 0, 0);
+        grid.add(dirPathField, 1, 0);
+        grid.add(new Label("Button Label:"), 0, 1);
+        grid.add(labelField, 1, 1);
+        dialog.getDialogPane().setContent(grid);
+
+        dialog.setResultConverter(btn -> {
+            if (btn == saveType) {
+                String path = ServerProfile.SavedDirectory.normalizePath(dirPathField.getText());
+                if (path.isBlank()) {
+                    return null;
+                }
+                return new ServerProfile.SavedDirectory(labelField.getText(), path);
+            }
+            return null;
+        });
+
+        Platform.runLater(dirPathField::requestFocus);
+        dialog.showAndWait().ifPresent(saved -> {
+            List<ServerProfile.SavedDirectory> dirs = profile.getSavedDirectories();
+            dirs.removeIf(existing -> existing.getPath().equals(saved.getPath()));
+            dirs.add(saved);
+            persistProfileChanges();
+            renderServicesBar(null);
+        });
+    }
+
+    private void renameSavedDirectory(ServerProfile.SavedDirectory dir) {
+        TextInputDialog dialog = new TextInputDialog(dir.displayLabel());
+        dialog.initOwner(getWindow());
+        dialog.setTitle("Rename Directory Button");
+        dialog.setHeaderText("Path: " + dir.getPath());
+        dialog.setContentText("Button label:");
+        dialog.showAndWait().ifPresent(newLabel -> {
+            dir.setLabel(newLabel);
+            persistProfileChanges();
+            renderServicesBar(null);
+        });
+    }
+
+    private void removeSavedDirectory(ServerProfile.SavedDirectory dir) {
+        profile.getSavedDirectories().remove(dir);
+        persistProfileChanges();
+        renderServicesBar(null);
+    }
+
+    private void persistProfileChanges() {
+        if (onProfileChanged != null) {
+            onProfileChanged.accept(profile);
         }
     }
 

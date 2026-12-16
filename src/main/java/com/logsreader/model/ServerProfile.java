@@ -40,6 +40,64 @@ public class ServerProfile {
     // Favorite log paths auto-opened on connect
     private List<String> pinnedLogPaths = new ArrayList<>();
 
+    // User-saved directory shortcut buttons shown in the Services / Shortcuts bar
+    private List<SavedDirectory> savedDirectories = new ArrayList<>();
+
+    /**
+     * Named directory shortcut saved for quick navigation in the SFTP file browser.
+     */
+    public static class SavedDirectory {
+        private String label = "";
+        private String path = "";
+
+        public SavedDirectory() {
+        }
+
+        public SavedDirectory(String label, String path) {
+            this.label = label == null ? "" : label.trim();
+            this.path = normalizePath(path);
+        }
+
+        public String getLabel() {
+            return label == null ? "" : label;
+        }
+
+        public void setLabel(String label) {
+            this.label = label == null ? "" : label.trim();
+        }
+
+        public String getPath() {
+            return path == null ? "" : path;
+        }
+
+        public void setPath(String path) {
+            this.path = normalizePath(path);
+        }
+
+        public String displayLabel() {
+            if (label != null && !label.isBlank()) {
+                return label;
+            }
+            String p = getPath();
+            if ("/".equals(p) || p.isEmpty()) {
+                return "/";
+            }
+            int slash = p.lastIndexOf('/');
+            return slash >= 0 && slash < p.length() - 1 ? p.substring(slash + 1) : p;
+        }
+
+        public static String normalizePath(String raw) {
+            if (raw == null) {
+                return "";
+            }
+            String trimmed = raw.trim();
+            while (trimmed.length() > 1 && trimmed.endsWith("/")) {
+                trimmed = trimmed.substring(0, trimmed.length() - 1);
+            }
+            return trimmed;
+        }
+    }
+
     public ServerProfile() {
         this.id = UUID.randomUUID().toString();
     }
@@ -78,6 +136,9 @@ public class ServerProfile {
         copy.favorite = this.favorite;
         copy.lastConnectedEpochMillis = this.lastConnectedEpochMillis;
         copy.pinnedLogPaths = new ArrayList<>(this.getPinnedLogPaths());
+        copy.savedDirectories = this.getSavedDirectories().stream()
+                .map(d -> new SavedDirectory(d.getLabel(), d.getPath()))
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
         if (this.rememberCredentials) {
             copy.password = this.password;
             copy.passphrase = this.passphrase;
@@ -261,6 +322,17 @@ public class ServerProfile {
 
     public void setPinnedLogPaths(List<String> pinnedLogPaths) {
         this.pinnedLogPaths = pinnedLogPaths == null ? new ArrayList<>() : new ArrayList<>(pinnedLogPaths);
+    }
+
+    public List<SavedDirectory> getSavedDirectories() {
+        if (savedDirectories == null) {
+            savedDirectories = new ArrayList<>();
+        }
+        return savedDirectories;
+    }
+
+    public void setSavedDirectories(List<SavedDirectory> savedDirectories) {
+        this.savedDirectories = savedDirectories == null ? new ArrayList<>() : new ArrayList<>(savedDirectories);
     }
 
     public String getGroup() {
