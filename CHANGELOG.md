@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.8.1] - 2026-12-16
+
+### Fixed
+- **Saved Directory Shortcut Persistence**: Updated `MainView.copyProfileForSession()` and `openProfileInNewTab()` to copy and sync `savedDirectories` so custom directory shortcut buttons persist across application restarts until explicitly removed.
+
 ## [1.8.0] - 2026-12-16
 
 ### Added
