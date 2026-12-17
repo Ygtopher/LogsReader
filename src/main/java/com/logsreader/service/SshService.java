@@ -12,6 +12,8 @@ import com.logsreader.model.RemoteFileItem;
 import com.logsreader.model.ServerProfile;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -20,10 +22,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Properties;
+import java.util.UUID;
 import java.util.Vector;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -280,6 +286,144 @@ public class SshService implements AutoCloseable {
             throw ex;
         } finally {
             sftp.disconnect();
+        }
+    }
+
+    /**
+     * Snapshot of a remote file's UTF-8 content, SHA-256 fingerprint, byte size, and line-ending style.
+     */
+    public record RemoteFileContent(String path, String content, String sha256, long sizeBytes, boolean crlf) {
+    }
+
+    /**
+     * Returns the remote file size in bytes (via SFTP lstat, or {@code sudo stat} when permitted).
+     */
+    public long getRemoteFileSize(String remotePath) throws JSchException, SftpException, IOException {
+        Session activeSession = requireConnectedSession();
+        ChannelSftp sftp = (ChannelSftp) activeSession.openChannel("sftp");
+        sftp.connect(CONNECT_TIMEOUT_MS);
+        try {
+            return sftp.lstat(remotePath).getSize();
+        } catch (SftpException ex) {
+            if (ex.id == ChannelSftp.SSH_FX_PERMISSION_DENIED && isUseSudoEnabled()) {
+                String out = executeCommand(sudoPrefix() + "stat -c %s -- " + shellQuote(remotePath)).trim();
+                try {
+                    return Long.parseLong(out);
+                } catch (NumberFormatException ignored) {
+                    return -1L;
+                }
+            }
+            throw ex;
+        } finally {
+            sftp.disconnect();
+        }
+    }
+
+    /**
+     * Reads a remote UTF-8 text file into memory up to {@code maxBytes} (pass {@code <= 0} for no limit).
+     */
+    public RemoteFileContent readRemoteFile(String remotePath, long maxBytes)
+            throws JSchException, SftpException, IOException {
+        byte[] bytes = readRemoteBytes(remotePath, maxBytes);
+        String rawText = new String(bytes, StandardCharsets.UTF_8);
+        boolean crlf = rawText.contains("\r\n");
+        String normalized = crlf ? rawText.replace("\r\n", "\n") : rawText;
+        return new RemoteFileContent(remotePath, normalized, sha256Hex(bytes), bytes.length, crlf);
+    }
+
+    /**
+     * Computes the SHA-256 hex digest of the current remote file contents.
+     */
+    public String computeRemoteSha256(String remotePath) throws JSchException, SftpException, IOException {
+        byte[] bytes = readRemoteBytes(remotePath, -1L);
+        return sha256Hex(bytes);
+    }
+
+    /**
+     * Writes UTF-8 content back to {@code remotePath}, optionally creating a {@code .bak} copy
+     * and preserving original CRLF line endings. Falls back to {@code sudo} if SFTP denies write access.
+     */
+    public void writeRemoteFile(String remotePath, String content, boolean restoreCrlf, boolean createBackup)
+            throws JSchException, SftpException, IOException {
+        Session activeSession = requireConnectedSession();
+        String outputText = restoreCrlf ? content.replace("\r\n", "\n").replace("\n", "\r\n") : content;
+        byte[] bytes = outputText.getBytes(StandardCharsets.UTF_8);
+
+        if (createBackup) {
+            String backupPath = remotePath + ".bak";
+            String prefix = isUseSudoEnabled() ? sudoPrefix() : "";
+            executeCommand(prefix + "cp -p -- " + shellQuote(remotePath) + " " + shellQuote(backupPath));
+        }
+
+        ChannelSftp sftp = (ChannelSftp) activeSession.openChannel("sftp");
+        sftp.connect(CONNECT_TIMEOUT_MS);
+        try {
+            sftp.put(new ByteArrayInputStream(bytes), remotePath, ChannelSftp.OVERWRITE);
+        } catch (SftpException ex) {
+            if (ex.id == ChannelSftp.SSH_FX_PERMISSION_DENIED && isUseSudoEnabled()) {
+                String tmpPath = "/tmp/.logsreader-edit-" + UUID.randomUUID();
+                sftp.put(new ByteArrayInputStream(bytes), tmpPath, ChannelSftp.OVERWRITE);
+                String copyCmd = "cat -- " + shellQuote(tmpPath) + " > " + shellQuote(remotePath)
+                        + " && rm -f -- " + shellQuote(tmpPath);
+                executeCommand(sudoPrefix() + "sh -c " + shellQuote(copyCmd));
+                return;
+            }
+            throw ex;
+        } finally {
+            sftp.disconnect();
+        }
+    }
+
+    private byte[] readRemoteBytes(String remotePath, long maxBytes)
+            throws JSchException, SftpException, IOException {
+        Session activeSession = requireConnectedSession();
+        ChannelSftp sftp = (ChannelSftp) activeSession.openChannel("sftp");
+        sftp.connect(CONNECT_TIMEOUT_MS);
+        try {
+            try (InputStream in = sftp.get(remotePath)) {
+                return readBoundedBytes(in, maxBytes);
+            }
+        } catch (SftpException ex) {
+            if (ex.id == ChannelSftp.SSH_FX_PERMISSION_DENIED && isUseSudoEnabled()) {
+                ChannelExec exec = (ChannelExec) activeSession.openChannel("exec");
+                exec.setCommand(sudoPrefix() + "cat -- " + shellQuote(remotePath));
+                exec.setInputStream(null);
+                InputStream in = exec.getInputStream();
+                exec.connect(CONNECT_TIMEOUT_MS);
+                try {
+                    return readBoundedBytes(in, maxBytes);
+                } finally {
+                    exec.disconnect();
+                }
+            }
+            throw ex;
+        } finally {
+            sftp.disconnect();
+        }
+    }
+
+    private static byte[] readBoundedBytes(InputStream in, long maxBytes) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        long total = 0;
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            total += n;
+            if (maxBytes > 0 && total > maxBytes) {
+                throw new IOException("File is larger than " + (maxBytes / (1024 * 1024))
+                        + " MB editor limit (" + total + " bytes).");
+            }
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    public static String sha256Hex(byte[] bytes) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(md.digest(bytes));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 not available", ex);
         }
     }
 

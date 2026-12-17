@@ -275,16 +275,29 @@ public class ConnectionTab extends Tab {
                 openSelectedRemoteItem();
             }
         });
+
+        MenuItem openMenu = new MenuItem("Open Log Tab");
+        openMenu.setOnAction(e -> openSelectedRemoteItem());
+        MenuItem editMenu = new MenuItem("Edit File (New Window)");
+        editMenu.setOnAction(e -> openSelectedRemoteFileInEditor());
+        MenuItem downloadMenu = new MenuItem("Download");
+        downloadMenu.setOnAction(e -> downloadSelectedFile());
+        fileListView.setContextMenu(new ContextMenu(openMenu, editMenu, downloadMenu));
+
         VBox.setVgrow(fileListView, Priority.ALWAYS);
 
         Button openTabBtn = new Button("Open Log Tab");
         openTabBtn.getStyleClass().add("primary-button");
         openTabBtn.setOnAction(e -> openSelectedRemoteItem());
 
+        Button editFileBtn = new Button("Edit");
+        editFileBtn.setTooltip(new Tooltip("Edit selected remote file in a separate window"));
+        editFileBtn.setOnAction(e -> openSelectedRemoteFileInEditor());
+
         Button downloadBtn = new Button("Download");
         downloadBtn.setOnAction(e -> downloadSelectedFile());
 
-        HBox fileActions = new HBox(6, openTabBtn, downloadBtn);
+        HBox fileActions = new HBox(6, openTabBtn, editFileBtn, downloadBtn);
         fileActions.setPadding(new Insets(6, 8, 8, 8));
 
         filePane = new VBox(filesHeaderRow, filesNavBar, fileListView, fileActions);
@@ -787,11 +800,56 @@ public class ConnectionTab extends Tab {
                 target,
                 pinned,
                 isNowPinned -> togglePinnedLog(target, isNowPinned),
-                this::moveTabBetweenPanes
+                this::moveTabBetweenPanes,
+                this::openFileInEditor
         );
         primaryLogsTabPane.getTabs().add(newTab);
         primaryLogsTabPane.getSelectionModel().select(newTab);
         messageLabel.setText("Opened log tab: " + target);
+    }
+
+    private void openSelectedRemoteFileInEditor() {
+        RemoteFileItem item = fileListView.getSelectionModel().getSelectedItem();
+        if (item == null) {
+            return;
+        }
+        if (item.directory()) {
+            showError("Cannot Edit Directory", "Select a file (not a directory) to edit.");
+            return;
+        }
+        openFileInEditor(item.fullPath());
+    }
+
+    private void openFileInEditor(String remotePath) {
+        if (!sshService.isConnected()) {
+            showError("Not Connected", "Connect to the server before editing " + remotePath);
+            return;
+        }
+        if (remotePath != null && remotePath.endsWith(".gz")) {
+            showError("Archive Not Editable", "Compressed .gz archives cannot be edited directly.");
+            return;
+        }
+        RemoteFileEditorWindow editorWindow = new RemoteFileEditorWindow(
+                getWindow(),
+                sshService,
+                executor,
+                serverLabel,
+                remotePath,
+                () -> refreshOpenTabIfPresent(remotePath)
+        );
+        editorWindow.openAsync();
+    }
+
+    private void refreshOpenTabIfPresent(String remotePath) {
+        String key = LogViewerTab.StreamMode.FILE.name() + ":" + remotePath;
+        for (TabPane pane : List.of(primaryLogsTabPane, secondaryLogsTabPane)) {
+            for (Tab tab : pane.getTabs()) {
+                if (tab instanceof LogViewerTab logTab && key.equals(logTab.getTargetKey())) {
+                    logTab.startTailing();
+                }
+            }
+        }
+        messageLabel.setText("Saved remote file: " + remotePath);
     }
 
     private void togglePinnedLog(String remotePath, boolean pinned) {

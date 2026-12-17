@@ -131,7 +131,8 @@ public class LogViewerTab extends Tab {
             String targetName,
             boolean initiallyPinned,
             Consumer<Boolean> onPinToggled,
-            Consumer<LogViewerTab> onMoveToSplit
+            Consumer<LogViewerTab> onMoveToSplit,
+            Consumer<String> onEditFile
     ) {
         this.sshService = sshService;
         this.notificationService = notificationService;
@@ -154,7 +155,7 @@ public class LogViewerTab extends Tab {
         setTooltip(new Tooltip(streamMode + ": " + targetName));
         setClosable(true);
 
-        setContent(buildContent(initiallyPinned, onPinToggled, onMoveToSplit));
+        setContent(buildContent(initiallyPinned, onPinToggled, onMoveToSplit, onEditFile));
         selectedProperty().addListener((obs, wasSelected, isSelected) -> {
             if (isSelected && unreadErrors > 0) {
                 unreadErrors = 0;
@@ -185,7 +186,8 @@ public class LogViewerTab extends Tab {
     private VBox buildContent(
             boolean initiallyPinned,
             Consumer<Boolean> onPinToggled,
-            Consumer<LogViewerTab> onMoveToSplit
+            Consumer<LogViewerTab> onMoveToSplit,
+            Consumer<String> onEditFile
     ) {
         Label fileLabel = new Label(targetName);
         fileLabel.setStyle("-fx-font-weight: bold;");
@@ -262,6 +264,17 @@ public class LogViewerTab extends Tab {
         Button exportBtn = new Button("Export");
         exportBtn.setOnAction(e -> exportFilteredLogs());
 
+        Button editBtn = new Button("Edit");
+        editBtn.setTooltip(new Tooltip("Open this file in a separate editor window"));
+        boolean editableFile = streamMode == StreamMode.FILE && !isArchive && onEditFile != null;
+        editBtn.setVisible(editableFile);
+        editBtn.setManaged(editableFile);
+        editBtn.setOnAction(e -> {
+            if (onEditFile != null) {
+                onEditFile.accept(targetName);
+            }
+        });
+
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
@@ -281,6 +294,7 @@ public class LogViewerTab extends Tab {
                 clearBtn,
                 restoreBtn,
                 copyBtn,
+                editBtn,
                 exportBtn
         );
         topControls.setAlignment(Pos.CENTER_LEFT);
