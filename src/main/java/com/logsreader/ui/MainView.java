@@ -8,6 +8,7 @@ import com.logsreader.service.ErrorInboxService;
 import com.logsreader.service.NotificationService;
 import com.logsreader.service.ProfileSearchHelper;
 import com.logsreader.service.ProfileStore;
+import com.logsreader.service.SavedDirectoryStore;
 import com.logsreader.service.UpdateService;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -72,6 +73,7 @@ public class MainView {
 
     private final BorderPane root = new BorderPane();
     private final ProfileStore profileStore = new ProfileStore();
+    private final SavedDirectoryStore savedDirectoryStore = new SavedDirectoryStore();
     private final UpdateService updateService = new UpdateService();
     private final NotificationService notificationService = new NotificationService();
     private final ErrorInboxService errorInboxService = new ErrorInboxService();
@@ -82,6 +84,7 @@ public class MainView {
     });
 
     private final ObservableList<ServerProfile> profiles = FXCollections.observableArrayList();
+    private final ObservableList<ServerProfile.SavedDirectory> globalSavedDirectories = FXCollections.observableArrayList();
     private boolean darkTheme = true;
 
     private TextField profileSearchField;
@@ -321,10 +324,31 @@ public class MainView {
     private void loadProfiles() {
         try {
             profiles.setAll(profileStore.load());
+            loadSavedDirectories();
             refreshGroupFilterChoices();
             rebuildProfileTree();
         } catch (IOException ex) {
             showError("Load Profiles Error", ex.getMessage());
+        }
+    }
+
+    private void loadSavedDirectories() {
+        try {
+            List<ServerProfile.SavedDirectory> loaded = savedDirectoryStore.load();
+            if (SavedDirectoryStore.mergeMissingFromProfiles(loaded, profiles)) {
+                savedDirectoryStore.save(loaded);
+            }
+            globalSavedDirectories.setAll(loaded);
+        } catch (IOException ex) {
+            showError("Load Saved Directories Error", ex.getMessage());
+        }
+    }
+
+    private void saveGlobalSavedDirectories() {
+        try {
+            savedDirectoryStore.save(globalSavedDirectories);
+        } catch (IOException ex) {
+            showError("Save Directories Error", ex.getMessage());
         }
     }
 
@@ -474,13 +498,18 @@ public class MainView {
         rebuildProfileTree();
         saveProfiles();
 
-        ConnectionTab tab = new ConnectionTab(sessionProfile, executor, notificationService, errorInboxService, updated -> {
-            selected.setPinnedLogPaths(updated.getPinnedLogPaths());
-            selected.setSavedDirectories(updated.getSavedDirectories().stream()
-                    .map(d -> new ServerProfile.SavedDirectory(d.getLabel(), d.getPath()))
-                    .toList());
-            saveProfiles();
-        });
+        ConnectionTab tab = new ConnectionTab(
+                sessionProfile,
+                executor,
+                notificationService,
+                errorInboxService,
+                updated -> {
+                    selected.setPinnedLogPaths(updated.getPinnedLogPaths());
+                    saveProfiles();
+                },
+                globalSavedDirectories,
+                this::saveGlobalSavedDirectories
+        );
         connectionsTabPane.getTabs().add(tab);
         connectionsTabPane.getSelectionModel().select(tab);
     }

@@ -102,4 +102,27 @@ class ProfileStoreTest {
         assertEquals("web", dirs.get(0).displayLabel());
         assertEquals("ADBanking Logs", dirs.get(1).displayLabel());
     }
+
+    @Test
+    void savesLoadsAndMergesGlobalSavedDirectories() throws IOException {
+        Path file = tempDir.resolve("saved-directories.json");
+        SavedDirectoryStore store = new SavedDirectoryStore(file);
+
+        List<ServerProfile.SavedDirectory> global = new java.util.ArrayList<>();
+        global.add(new ServerProfile.SavedDirectory("Web", "/usr/share/adbanking/web/"));
+
+        ServerProfile p1 = new ServerProfile("191", "192.168.0.191", 22, "root", AuthType.PASSWORD);
+        p1.setSavedDirectories(List.of(
+                new ServerProfile.SavedDirectory("", "/usr/share/adbanking/web"),
+                new ServerProfile.SavedDirectory("Scripts", "/root/scripts/")
+        ));
+
+        assertTrue(SavedDirectoryStore.mergeMissingFromProfiles(global, List.of(p1)));
+        store.save(global);
+
+        List<ServerProfile.SavedDirectory> reloaded = store.load();
+        assertEquals(2, reloaded.size());
+        assertEquals("/usr/share/adbanking/web", reloaded.get(0).getPath());
+        assertEquals("/root/scripts", reloaded.get(1).getPath());
+    }
 }

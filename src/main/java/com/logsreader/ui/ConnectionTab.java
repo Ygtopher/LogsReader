@@ -65,6 +65,9 @@ public class ConnectionTab extends Tab {
     private final NotificationService notificationService;
     private final ErrorInboxService errorInboxService;
     private final Consumer<ServerProfile> onProfileChanged;
+    private final ObservableList<ServerProfile.SavedDirectory> savedDirectories;
+    private final Runnable onSavedDirectoriesChanged;
+    private final ListChangeListener<ServerProfile.SavedDirectory> savedDirectoriesListener;
     private final SshService sshService = new SshService();
     private final ServiceLogScanner serviceScanner = new ServiceLogScanner();
     private final ObservableList<RemoteFileItem> remoteFiles = FXCollections.observableArrayList();
@@ -100,14 +103,20 @@ public class ConnectionTab extends Tab {
             ExecutorService executor,
             NotificationService notificationService,
             ErrorInboxService errorInboxService,
-            Consumer<ServerProfile> onProfileChanged
+            Consumer<ServerProfile> onProfileChanged,
+            ObservableList<ServerProfile.SavedDirectory> savedDirectories,
+            Runnable onSavedDirectoriesChanged
     ) {
         this.profile = profile;
         this.executor = executor;
         this.notificationService = notificationService;
         this.errorInboxService = errorInboxService;
         this.onProfileChanged = onProfileChanged;
+        this.savedDirectories = savedDirectories != null ? savedDirectories : FXCollections.observableArrayList();
+        this.onSavedDirectoriesChanged = onSavedDirectoriesChanged;
         this.currentRemoteDir = profile.getDefaultLogPath();
+        this.savedDirectoriesListener = c -> Platform.runLater(() -> renderServicesBar(null));
+        this.savedDirectories.addListener(this.savedDirectoriesListener);
 
         String title = (profile.getName() != null && !profile.getName().isBlank())
                 ? profile.getName()
@@ -143,6 +152,7 @@ public class ConnectionTab extends Tab {
     }
 
     public void dispose() {
+        savedDirectories.removeListener(savedDirectoriesListener);
         disposeTabPane(primaryLogsTabPane);
         disposeTabPane(secondaryLogsTabPane);
         sshService.disconnect();
@@ -535,7 +545,7 @@ public class ConnectionTab extends Tab {
 
         servicesBar.getChildren().add(new Separator(Orientation.VERTICAL));
         servicesBar.getChildren().add(new Label("Dirs:"));
-        for (ServerProfile.SavedDirectory dir : profile.getSavedDirectories()) {
+        for (ServerProfile.SavedDirectory dir : savedDirectories) {
             Button dirBtn = new Button(dir.displayLabel());
             dirBtn.setTooltip(new Tooltip(dir.getPath() + "\nClick to open • Right-click to rename or remove"));
             dirBtn.setOnAction(e -> openSavedDirectory(dir));
@@ -575,7 +585,7 @@ public class ConnectionTab extends Tab {
         Dialog<ServerProfile.SavedDirectory> dialog = new Dialog<>();
         dialog.initOwner(getWindow());
         dialog.setTitle("Save Directory Shortcut");
-        dialog.setHeaderText("Add a quick-access directory button to this server's bar");
+        dialog.setHeaderText("Add a quick-access directory button (shared across all connections)");
 
         ButtonType saveType = new ButtonType("Save", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(saveType, ButtonType.CANCEL);
@@ -613,11 +623,9 @@ public class ConnectionTab extends Tab {
 
         Platform.runLater(dirPathField::requestFocus);
         dialog.showAndWait().ifPresent(saved -> {
-            List<ServerProfile.SavedDirectory> dirs = profile.getSavedDirectories();
-            dirs.removeIf(existing -> existing.getPath().equals(saved.getPath()));
-            dirs.add(saved);
-            persistProfileChanges();
-            renderServicesBar(null);
+            savedDirectories.removeIf(existing -> existing.getPath().equals(saved.getPath()));
+            savedDirectories.add(saved);
+            persistSavedDirectories();
         });
     }
 
@@ -628,21 +636,25 @@ public class ConnectionTab extends Tab {
         dialog.setHeaderText("Path: " + dir.getPath());
         dialog.setContentText("Button label:");
         dialog.showAndWait().ifPresent(newLabel -> {
-            dir.setLabel(newLabel);
-            persistProfileChanges();
-            renderServicesBar(null);
+            int idx = savedDirectories.indexOf(dir);
+            if (idx >= 0) {
+                savedDirectories.set(idx, new ServerProfile.SavedDirectory(newLabel, dir.getPath()));
+            } else {
+                dir.setLabel(newLabel);
+                renderServicesBar(null);
+            }
+            persistSavedDirectories();
         });
     }
 
     private void removeSavedDirectory(ServerProfile.SavedDirectory dir) {
-        profile.getSavedDirectories().remove(dir);
-        persistProfileChanges();
-        renderServicesBar(null);
+        savedDirectories.remove(dir);
+        persistSavedDirectories();
     }
 
-    private void persistProfileChanges() {
-        if (onProfileChanged != null) {
-            onProfileChanged.accept(profile);
+    private void persistSavedDirectories() {
+        if (onSavedDirectoriesChanged != null) {
+            onSavedDirectoriesChanged.run();
         }
     }
 
