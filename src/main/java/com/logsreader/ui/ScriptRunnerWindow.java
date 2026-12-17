@@ -198,7 +198,7 @@ public class ScriptRunnerWindow extends Stage {
         });
 
         CheckBox sudoInput = new CheckBox("Run with sudo");
-        sudoInput.setSelected(sshService.isUseSudoEnabled());
+        sudoInput.setSelected(false);
         sudoInput.setDisable(!sshService.isUseSudoEnabled());
 
         GridPane grid = new GridPane();
