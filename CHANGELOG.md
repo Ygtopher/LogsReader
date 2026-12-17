@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.10.0] - 2026-12-17
+
+### Added
+- **Remote `.sh` Script Runner Window**: Added `ScriptRunnerWindow` accessible from the **Run .sh** button / right-click **Run Script (.sh)** menu in the Remote Files (SFTP) panel and from the **Run .sh** button in `RemoteFileEditorWindow`. Prompts for optional arguments and `sudo` before running, streams `stdout` and `stderr` in real time, and provides **Stop**, **Run**, **Clear**, **Copy**, and exit code status reporting.
+
 ## [1.9.0] - 2026-12-17
 
 ### Added
