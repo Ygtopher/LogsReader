@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.12.0] - 2026-12-17
+
+### Added
+- **Script Directory Execution, Shell Selector & File Argument Picker**: `SshService.buildScriptCommand` now changes into the script's parent directory before running (`cd <dir> && sh -- <script> <args>`) so relative file arguments work automatically, and `ScriptRunnerWindow` adds a `sh` / `bash` selector plus a **Pick File Arg** dropdown populated with files from the current remote folder.
+
 ## [1.11.0] - 2026-12-17
 
 ### Added
