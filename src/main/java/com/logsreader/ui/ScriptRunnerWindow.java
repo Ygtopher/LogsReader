@@ -2,6 +2,8 @@ package com.logsreader.ui;
 
 import com.logsreader.service.SshService;
 import javafx.application.Platform;
+import javafx.collections.FXCollections;
+import javafx.collections.transformation.FilteredList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -28,7 +30,9 @@ import javafx.stage.Window;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -134,25 +138,63 @@ public class ScriptRunnerWindow extends Stage {
         String scriptFileName = remoteScriptPath.contains("/")
                 ? remoteScriptPath.substring(remoteScriptPath.lastIndexOf('/') + 1)
                 : remoteScriptPath;
-        ComboBox<String> fileArgPicker = new ComboBox<>();
-        fileArgPicker.setPromptText("Pick a file from this folder as argument...");
-        fileArgPicker.setPrefWidth(340);
+        List<String> allFileArgs = new ArrayList<>();
         if (directoryFileNames != null) {
             for (String name : directoryFileNames) {
                 if (name != null && !name.isBlank() && !name.equals(scriptFileName)) {
-                    fileArgPicker.getItems().add(name);
+                    allFileArgs.add(name);
                 }
             }
         }
-        fileArgPicker.setDisable(fileArgPicker.getItems().isEmpty());
+        FilteredList<String> filteredFileArgs = new FilteredList<>(
+                FXCollections.observableArrayList(allFileArgs), s -> true);
+        ComboBox<String> fileArgPicker = new ComboBox<>(filteredFileArgs);
+        fileArgPicker.setEditable(true);
+        fileArgPicker.setPromptText("Search or pick a file from this folder...");
+        fileArgPicker.setPrefWidth(340);
+        fileArgPicker.setDisable(allFileArgs.isEmpty());
+
+        boolean[] updatingPicker = {false};
+        fileArgPicker.getEditor().textProperty().addListener((obs, oldText, newText) -> {
+            if (updatingPicker[0]) {
+                return;
+            }
+            String q = newText == null ? "" : newText.trim().toLowerCase(Locale.ROOT);
+            if (!q.isEmpty() && allFileArgs.contains(newText)) {
+                return;
+            }
+            updatingPicker[0] = true;
+            try {
+                filteredFileArgs.setPredicate(item -> q.isEmpty() || item.toLowerCase(Locale.ROOT).contains(q));
+                if (!filteredFileArgs.isEmpty() && fileArgPicker.isFocused() && !fileArgPicker.isShowing()) {
+                    fileArgPicker.show();
+                }
+            } finally {
+                updatingPicker[0] = false;
+            }
+        });
+
         fileArgPicker.setOnAction(e -> {
+            if (updatingPicker[0]) {
+                return;
+            }
             String chosen = fileArgPicker.getValue();
-            if (chosen == null || chosen.isBlank()) {
+            if (chosen == null || !allFileArgs.contains(chosen)) {
                 return;
             }
             String formatted = formatArgumentToken(chosen);
             String current = argsInput.getText() == null ? "" : argsInput.getText().trim();
             argsInput.setText(current.isEmpty() ? formatted : current + " " + formatted);
+            Platform.runLater(() -> {
+                updatingPicker[0] = true;
+                try {
+                    fileArgPicker.setValue(null);
+                    fileArgPicker.getEditor().clear();
+                    filteredFileArgs.setPredicate(s -> true);
+                } finally {
+                    updatingPicker[0] = false;
+                }
+            });
         });
 
         CheckBox sudoInput = new CheckBox("Run with sudo");

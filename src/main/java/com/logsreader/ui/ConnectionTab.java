@@ -12,6 +12,7 @@ import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
+import javafx.collections.transformation.FilteredList;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
@@ -67,6 +68,7 @@ public class ConnectionTab extends Tab {
     private final SshService sshService = new SshService();
     private final ServiceLogScanner serviceScanner = new ServiceLogScanner();
     private final ObservableList<RemoteFileItem> remoteFiles = FXCollections.observableArrayList();
+    private final FilteredList<RemoteFileItem> filteredRemoteFiles = new FilteredList<>(remoteFiles, item -> true);
 
     private String currentRemoteDir;
     private final Deque<String> backHistory = new ArrayDeque<>();
@@ -83,6 +85,7 @@ public class ConnectionTab extends Tab {
     private ToggleButton splitViewToggle;
     private HBox servicesBar;
     private TextField pathField;
+    private TextField fileSearchField;
     private SplitPane mainSplitPane;
     private VBox filePane;
     private ListView<RemoteFileItem> fileListView;
@@ -255,7 +258,20 @@ public class ConnectionTab extends Tab {
         filesNavBar.setAlignment(Pos.CENTER_LEFT);
         filesNavBar.setPadding(new Insets(0, 8, 6, 8));
 
-        fileListView = new ListView<>(remoteFiles);
+        fileSearchField = new TextField();
+        fileSearchField.setPromptText("Search files or folders...");
+        fileSearchField.textProperty().addListener((obs, oldV, newV) -> applyRemoteFileFilter(newV));
+        HBox.setHgrow(fileSearchField, Priority.ALWAYS);
+
+        Button clearFileSearchBtn = new Button("Clear");
+        clearFileSearchBtn.setTooltip(new Tooltip("Clear file search filter"));
+        clearFileSearchBtn.setOnAction(e -> fileSearchField.clear());
+
+        HBox fileSearchRow = new HBox(6, fileSearchField, clearFileSearchBtn);
+        fileSearchRow.setAlignment(Pos.CENTER_LEFT);
+        fileSearchRow.setPadding(new Insets(0, 8, 6, 8));
+
+        fileListView = new ListView<>(filteredRemoteFiles);
         fileListView.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(RemoteFileItem item, boolean empty) {
@@ -319,7 +335,7 @@ public class ConnectionTab extends Tab {
         HBox fileActions = new HBox(6, openTabBtn, editFileBtn, runScriptBtn, downloadBtn);
         fileActions.setPadding(new Insets(6, 8, 8, 8));
 
-        filePane = new VBox(filesHeaderRow, filesNavBar, fileListView, fileActions);
+        filePane = new VBox(filesHeaderRow, filesNavBar, fileSearchRow, fileListView, fileActions);
         filePane.getStyleClass().add("sidebar-pane");
 
         primaryLogsTabPane = new TabPane();
@@ -713,6 +729,9 @@ public class ConnectionTab extends Tab {
                     }
                     currentRemoteDir = cleanDir;
                     pathField.setText(cleanDir);
+                    if (fileSearchField != null && previousDir != null && !previousDir.equals(cleanDir)) {
+                        fileSearchField.clear();
+                    }
                     updateRemoteFilesList(cleanDir, items);
                     updateHistoryButtons();
                     messageLabel.setText("Loaded " + items.size() + " items from " + cleanDir);
@@ -769,6 +788,19 @@ public class ConnectionTab extends Tab {
         }
         display.addAll(items);
         remoteFiles.setAll(display);
+    }
+
+    private void applyRemoteFileFilter(String query) {
+        String q = query == null ? "" : query.trim().toLowerCase();
+        filteredRemoteFiles.setPredicate(item -> {
+            if (item == null) {
+                return false;
+            }
+            if ("..".equals(item.name()) || q.isEmpty()) {
+                return true;
+            }
+            return item.name().toLowerCase().contains(q);
+        });
     }
 
     private void navigateUp() {
