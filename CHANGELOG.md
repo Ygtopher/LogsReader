@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.11.0] - 2026-12-17
+
+### Added
+- **Interactive Input for `.sh` Script Runner**: Enabled PTY allocation and live `stdin` streaming in `SshService.startScriptExecution`, and added an **Input:** bar with **Send** and **Ctrl+D** (EOF) controls plus ANSI escape stripping in `ScriptRunnerWindow` so interactive shell prompts (`read -p`, confirmations, menus) can be answered directly.
+
 ## [1.10.0] - 2026-12-17
 
 ### Added
