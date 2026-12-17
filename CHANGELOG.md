@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.14.0] - 2026-12-17
+
+### Added
+- **Global Saved Directory Shortcuts**: Added `SavedDirectoryStore` (`~/.logs-reader/saved-directories.json`) so saved directory buttons (`Dirs:`) appear on every server connection, sync live across all open connection tabs, and automatically migrate any previously saved per-profile directories on startup.
+
 ## [1.13.1] - 2026-12-17
 
 ### Fixed
