@@ -173,10 +173,17 @@ public class RemoteFileEditorWindow extends Stage {
         backupCheck.setSelected(true);
         backupCheck.setTooltip(new Tooltip("Save a .bak backup copy on the server before overwriting"));
 
+        Button runScriptBtn = new Button("Run .sh");
+        boolean isShellScript = remotePath != null && remotePath.endsWith(".sh");
+        runScriptBtn.setVisible(isShellScript);
+        runScriptBtn.setManaged(isShellScript);
+        runScriptBtn.setTooltip(new Tooltip("Execute this .sh script on the server"));
+        runScriptBtn.setOnAction(e -> ScriptRunnerWindow.promptAndRun(this, sshService, serverLabel, remotePath));
+
         Region topSpacer = new Region();
         HBox.setHgrow(topSpacer, Priority.ALWAYS);
 
-        HBox topBar = new HBox(8, pathLabel, topSpacer, backupCheck, diffBtn, reloadBtn, saveBtn);
+        HBox topBar = new HBox(8, pathLabel, topSpacer, backupCheck, runScriptBtn, diffBtn, reloadBtn, saveBtn);
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.getStyleClass().add("toolbar-bar");
         topBar.setPadding(new Insets(8, 12, 6, 12));

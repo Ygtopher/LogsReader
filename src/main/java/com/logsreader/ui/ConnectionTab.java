@@ -280,9 +280,18 @@ public class ConnectionTab extends Tab {
         openMenu.setOnAction(e -> openSelectedRemoteItem());
         MenuItem editMenu = new MenuItem("Edit File (New Window)");
         editMenu.setOnAction(e -> openSelectedRemoteFileInEditor());
+        MenuItem runScriptMenu = new MenuItem("Run Script (.sh)");
+        runScriptMenu.setOnAction(e -> runSelectedShellScript());
         MenuItem downloadMenu = new MenuItem("Download");
         downloadMenu.setOnAction(e -> downloadSelectedFile());
-        fileListView.setContextMenu(new ContextMenu(openMenu, editMenu, downloadMenu));
+        ContextMenu fileContextMenu = new ContextMenu(openMenu, editMenu, runScriptMenu, downloadMenu);
+        fileContextMenu.setOnShowing(e -> {
+            RemoteFileItem sel = fileListView.getSelectionModel().getSelectedItem();
+            boolean isSh = sel != null && !sel.directory() && sel.name().endsWith(".sh");
+            runScriptMenu.setDisable(!isSh);
+            editMenu.setDisable(sel == null || sel.directory() || sel.name().endsWith(".gz"));
+        });
+        fileListView.setContextMenu(fileContextMenu);
 
         VBox.setVgrow(fileListView, Priority.ALWAYS);
 
@@ -294,10 +303,20 @@ public class ConnectionTab extends Tab {
         editFileBtn.setTooltip(new Tooltip("Edit selected remote file in a separate window"));
         editFileBtn.setOnAction(e -> openSelectedRemoteFileInEditor());
 
+        Button runScriptBtn = new Button("Run .sh");
+        runScriptBtn.setTooltip(new Tooltip("Execute selected .sh script over SSH"));
+        runScriptBtn.setDisable(true);
+        runScriptBtn.setOnAction(e -> runSelectedShellScript());
+
+        fileListView.getSelectionModel().selectedItemProperty().addListener((obs, oldItem, newItem) -> {
+            boolean isSh = newItem != null && !newItem.directory() && newItem.name().endsWith(".sh");
+            runScriptBtn.setDisable(!isSh);
+        });
+
         Button downloadBtn = new Button("Download");
         downloadBtn.setOnAction(e -> downloadSelectedFile());
 
-        HBox fileActions = new HBox(6, openTabBtn, editFileBtn, downloadBtn);
+        HBox fileActions = new HBox(6, openTabBtn, editFileBtn, runScriptBtn, downloadBtn);
         fileActions.setPadding(new Insets(6, 8, 8, 8));
 
         filePane = new VBox(filesHeaderRow, filesNavBar, fileListView, fileActions);
@@ -806,6 +825,15 @@ public class ConnectionTab extends Tab {
         primaryLogsTabPane.getTabs().add(newTab);
         primaryLogsTabPane.getSelectionModel().select(newTab);
         messageLabel.setText("Opened log tab: " + target);
+    }
+
+    private void runSelectedShellScript() {
+        RemoteFileItem item = fileListView.getSelectionModel().getSelectedItem();
+        if (item == null || item.directory() || !item.name().endsWith(".sh")) {
+            showError("Select a .sh Script", "Select a .sh file to run.");
+            return;
+        }
+        ScriptRunnerWindow.promptAndRun(getWindow(), sshService, serverLabel, item.fullPath());
     }
 
     private void openSelectedRemoteFileInEditor() {

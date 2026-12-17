@@ -76,4 +76,12 @@ class SshServiceStreamTest {
         SshService.readStreamLines(new StringReader(input), new AtomicBoolean(false), lines::add, 20L);
         assertEquals(List.of("line1", "line2", "", "line4"), lines);
     }
+
+    @Test
+    void buildsScriptExecutionCommandsSafely() {
+        assertEquals("bash -- '/usr/share/adbanking/web/deploy.sh'",
+                SshService.buildScriptCommand("/usr/share/adbanking/web/deploy.sh", "", ""));
+        assertEquals("sudo -n bash -- '/tmp/my'\"'\"'script.sh' --dry-run",
+                SshService.buildScriptCommand("/tmp/my'script.sh", " --dry-run ", "sudo -n "));
+    }
 }

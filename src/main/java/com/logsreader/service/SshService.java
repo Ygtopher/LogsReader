@@ -33,6 +33,7 @@ import java.util.UUID;
 import java.util.Vector;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /**
  * Manages SSH sessions, SFTP directory browsing/downloading, and live remote log tailing.
@@ -536,6 +537,85 @@ public class SshService implements AutoCloseable {
     public List<String> listDockerContainers() throws JSchException, IOException {
         String out = executeCommand(sudoPrefix() + "docker ps --format '{{.Names}}' 2>/dev/null");
         return out.lines().map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    /**
+     * Builds the remote shell command to run a {@code .sh} script with optional arguments and sudo prefix.
+     */
+    public static String buildScriptCommand(String remoteScriptPath, String rawArgs, String sudoPrefix) {
+        String prefix = sudoPrefix == null ? "" : sudoPrefix;
+        StringBuilder cmd = new StringBuilder(prefix)
+                .append("bash -- ")
+                .append(shellQuote(remoteScriptPath));
+        if (rawArgs != null && !rawArgs.isBlank()) {
+            cmd.append(' ').append(rawArgs.trim());
+        }
+        return cmd.toString();
+    }
+
+    /**
+     * Executes a remote {@code .sh} script via {@code bash} and streams both stdout and stderr
+     * in real time, reporting the final exit code to {@code onExit}.
+     */
+    public TailHandle startScriptExecution(
+            String remoteScriptPath,
+            String rawArgs,
+            boolean useSudo,
+            Consumer<String> onStdoutLine,
+            Consumer<String> onStderrLine,
+            Consumer<Throwable> onError,
+            IntConsumer onExit
+    ) throws JSchException, IOException {
+        Session activeSession = requireConnectedSession();
+        String prefix = useSudo ? sudoPrefix() : "";
+        String cmd = buildScriptCommand(remoteScriptPath, rawArgs, prefix);
+
+        ChannelExec channel = (ChannelExec) activeSession.openChannel("exec");
+        channel.setCommand(cmd);
+        channel.setInputStream(null);
+
+        InputStream stdout = channel.getInputStream();
+        InputStream stderr = channel.getErrStream();
+        channel.connect(CONNECT_TIMEOUT_MS);
+
+        AtomicBoolean stopped = new AtomicBoolean(false);
+        Thread errThread = new Thread(() -> {
+            try (BufferedReader errReader = new BufferedReader(new InputStreamReader(stderr, StandardCharsets.UTF_8))) {
+                readStreamLines(errReader, stopped, onStderrLine, PARTIAL_LINE_IDLE_MS);
+            } catch (Exception ex) {
+                if (!stopped.get() && onError != null) {
+                    onError.accept(ex);
+                }
+            }
+        }, "ssh-script-stderr");
+        errThread.setDaemon(true);
+        errThread.start();
+
+        Thread outThread = new Thread(() -> {
+            int exitCode = -1;
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(stdout, StandardCharsets.UTF_8))) {
+                readStreamLines(reader, stopped, onStdoutLine, PARTIAL_LINE_IDLE_MS);
+                errThread.join(1_500L);
+                long waitDeadline = System.currentTimeMillis() + 1_500L;
+                while (!stopped.get() && !channel.isClosed() && System.currentTimeMillis() < waitDeadline) {
+                    Thread.sleep(25L);
+                }
+                exitCode = channel.getExitStatus();
+            } catch (Exception ex) {
+                if (!stopped.get() && onError != null) {
+                    onError.accept(ex);
+                }
+            } finally {
+                channel.disconnect();
+                if (onExit != null) {
+                    onExit.accept(stopped.get() ? -1 : exitCode);
+                }
+            }
+        }, "ssh-script-stdout");
+        outThread.setDaemon(true);
+        outThread.start();
+
+        return new TailHandle(channel, stopped, outThread);
     }
 
     private TailHandle startCommandStream(
