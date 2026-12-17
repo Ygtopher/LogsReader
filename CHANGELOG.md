@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.13.0] - 2026-12-17
+
+### Added
+- **Searchable File Argument Picker & Remote Files Search Bar**: Made **Pick File Arg** in `ScriptRunnerWindow` both a live search bar and dropdown, and added a **Search files or folders...** bar with a **Clear** button to the Remote Files (SFTP) panel in `ConnectionTab`.
+
 ## [1.12.0] - 2026-12-17
 
 ### Added
