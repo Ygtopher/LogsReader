@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.9.0] - 2026-12-17
+
+### Added
+- **Separate Remote File Editor Window**: Added `RemoteFileEditorWindow` accessible from the **Edit** button on file log tabs and from the Remote Files (SFTP) panel (**Edit** button / right-click **Edit File (New Window)**). Includes size guards, Find/Replace (`Ctrl+F`), `Ctrl+S` save, **View Diff** preview, optional `.bak` backups, SHA-256 conflict detection before overwriting, `sudo` write support preserving file permissions, and automatic tail refresh on save.
+
 ## [1.8.1] - 2026-12-16
 
 ### Fixed
