@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.13.1] - 2026-12-17
+
+### Fixed
+- **Script Runner Sudo Default**: Changed **Run with sudo** in the `ScriptRunnerWindow` launch dialog to be untoggled by default.
+
 ## [1.13.0] - 2026-12-17
 
 ### Added
