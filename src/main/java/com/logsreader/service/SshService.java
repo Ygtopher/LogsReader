@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -571,9 +572,10 @@ public class SshService implements AutoCloseable {
         String cmd = buildScriptCommand(remoteScriptPath, rawArgs, prefix);
 
         ChannelExec channel = (ChannelExec) activeSession.openChannel("exec");
+        channel.setPty(true);
         channel.setCommand(cmd);
-        channel.setInputStream(null);
 
+        OutputStream stdin = channel.getOutputStream();
         InputStream stdout = channel.getInputStream();
         InputStream stderr = channel.getErrStream();
         channel.connect(CONNECT_TIMEOUT_MS);
@@ -615,7 +617,7 @@ public class SshService implements AutoCloseable {
         outThread.setDaemon(true);
         outThread.start();
 
-        return new TailHandle(channel, stopped, outThread);
+        return new TailHandle(channel, stopped, outThread, stdin);
     }
 
     private TailHandle startCommandStream(
@@ -626,9 +628,10 @@ public class SshService implements AutoCloseable {
     ) throws JSchException, IOException {
         Session activeSession = requireConnectedSession();
         ChannelExec channel = (ChannelExec) activeSession.openChannel("exec");
+        channel.setPty(true);
         channel.setCommand(cmd);
-        channel.setInputStream(null);
 
+        OutputStream stdin = channel.getOutputStream();
         InputStream stdout = channel.getInputStream();
         InputStream stderr = channel.getErrStream();
         channel.connect(CONNECT_TIMEOUT_MS);
@@ -658,7 +661,7 @@ public class SshService implements AutoCloseable {
         readerThread.setDaemon(true);
         readerThread.start();
 
-        return new TailHandle(channel, stopped, readerThread);
+        return new TailHandle(channel, stopped, readerThread, null);
     }
 
     /**
@@ -759,11 +762,41 @@ public class SshService implements AutoCloseable {
         private final ChannelExec channel;
         private final AtomicBoolean stopped;
         private final Thread readerThread;
+        private final OutputStream stdin;
 
-        private TailHandle(ChannelExec channel, AtomicBoolean stopped, Thread readerThread) {
+        private TailHandle(ChannelExec channel, AtomicBoolean stopped, Thread readerThread, OutputStream stdin) {
             this.channel = channel;
             this.stopped = stopped;
             this.readerThread = readerThread;
+            this.stdin = stdin;
+        }
+
+        /**
+         * Sends text to the running process's standard input and flushes immediately.
+         */
+        public void sendInput(String text) throws IOException {
+            if (stdin == null || stopped.get() || !channel.isConnected()) {
+                return;
+            }
+            byte[] bytes = (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
+            synchronized (stdin) {
+                stdin.write(bytes);
+                stdin.flush();
+            }
+        }
+
+        /**
+         * Sends Ctrl+D (EOT) / closes stdin so programs waiting on EOF can proceed.
+         */
+        public void sendEof() throws IOException {
+            if (stdin == null || stopped.get() || !channel.isConnected()) {
+                return;
+            }
+            synchronized (stdin) {
+                stdin.write(4);
+                stdin.flush();
+                stdin.close();
+            }
         }
 
         public void stop() {

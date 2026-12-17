@@ -21,6 +21,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 
@@ -44,6 +45,9 @@ public class ScriptRunnerWindow extends Stage {
     private Button runBtn;
     private Button stopBtn;
     private TextArea outputArea;
+    private TextField inputField;
+    private Button sendInputBtn;
+    private Button eofBtn;
     private Label statusLabel;
 
     private SshService.TailHandle activeHandle;
@@ -178,6 +182,24 @@ public class ScriptRunnerWindow extends Stage {
         outputArea.setEditable(false);
         outputArea.setStyle("-fx-font-family: 'Consolas', 'Courier New', monospace; -fx-font-size: 13px;");
 
+        inputField = new TextField();
+        inputField.setPromptText("Type script input and press Enter (e.g. y, 1, or a value)...");
+        inputField.setDisable(true);
+        inputField.setOnAction(e -> sendCurrentInput());
+        HBox.setHgrow(inputField, Priority.ALWAYS);
+
+        sendInputBtn = new Button("Send");
+        sendInputBtn.setDisable(true);
+        sendInputBtn.setOnAction(e -> sendCurrentInput());
+
+        eofBtn = new Button("Ctrl+D");
+        eofBtn.setDisable(true);
+        eofBtn.setOnAction(e -> sendEofSignal());
+
+        HBox inputBar = new HBox(8, new Label("Input:"), inputField, sendInputBtn, eofBtn);
+        inputBar.setAlignment(Pos.CENTER_LEFT);
+        inputBar.setPadding(new Insets(6, 12, 6, 12));
+
         statusLabel = new Label("Ready");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -185,10 +207,12 @@ public class ScriptRunnerWindow extends Stage {
         footer.setAlignment(Pos.CENTER_LEFT);
         footer.getStyleClass().add("status-bar");
 
+        VBox bottomBox = new VBox(inputBar, footer);
+
         BorderPane root = new BorderPane();
         root.setTop(topBar);
         root.setCenter(outputArea);
-        root.setBottom(footer);
+        root.setBottom(bottomBox);
         return root;
     }
 
@@ -201,28 +225,27 @@ public class ScriptRunnerWindow extends Stage {
             return;
         }
         running = true;
-        runBtn.setDisable(true);
-        stopBtn.setDisable(false);
+        setRunningControls(true);
         String args = argsField.getText();
         boolean useSudo = sudoCheck.isSelected();
         String cmdPreview = SshService.buildScriptCommand(
                 remoteScriptPath, args, useSudo ? "(sudo) " : "");
         appendLine("=== [" + LocalTime.now().format(TIME_FMT) + "] Running: " + cmdPreview + " ===");
         statusLabel.setText("Running...");
+        inputField.requestFocus();
 
         try {
             activeHandle = sshService.startScriptExecution(
                     remoteScriptPath,
                     args,
                     useSudo,
-                    line -> Platform.runLater(() -> appendLine(line)),
-                    errLine -> Platform.runLater(() -> appendLine("[STDERR] " + errLine)),
+                    line -> Platform.runLater(() -> appendLine(stripAnsi(line))),
+                    errLine -> Platform.runLater(() -> appendLine("[STDERR] " + stripAnsi(errLine))),
                     err -> Platform.runLater(() -> appendLine("[ERROR] " + err.getMessage())),
                     exitCode -> Platform.runLater(() -> {
                         running = false;
                         activeHandle = null;
-                        runBtn.setDisable(false);
-                        stopBtn.setDisable(true);
+                        setRunningControls(false);
                         if (exitCode == 0) {
                             statusLabel.setText("Finished (exit code 0)");
                             appendLine("=== Finished with exit code 0 ===");
@@ -237,11 +260,43 @@ public class ScriptRunnerWindow extends Stage {
             );
         } catch (Exception ex) {
             running = false;
-            runBtn.setDisable(false);
-            stopBtn.setDisable(true);
+            setRunningControls(false);
             statusLabel.setText("Failed to start");
             appendLine("[ERROR] " + ex.getMessage());
         }
+    }
+
+    private void sendCurrentInput() {
+        if (!running || activeHandle == null) {
+            return;
+        }
+        String text = inputField.getText() == null ? "" : inputField.getText();
+        inputField.clear();
+        try {
+            activeHandle.sendInput(text + "\n");
+        } catch (Exception ex) {
+            appendLine("[ERROR] Failed to send input: " + ex.getMessage());
+        }
+    }
+
+    private void sendEofSignal() {
+        if (!running || activeHandle == null) {
+            return;
+        }
+        try {
+            activeHandle.sendEof();
+            appendLine("[EOF sent]");
+        } catch (Exception ex) {
+            appendLine("[ERROR] Failed to send EOF: " + ex.getMessage());
+        }
+    }
+
+    private void setRunningControls(boolean isRunning) {
+        runBtn.setDisable(isRunning);
+        stopBtn.setDisable(!isRunning);
+        inputField.setDisable(!isRunning);
+        sendInputBtn.setDisable(!isRunning);
+        eofBtn.setDisable(!isRunning);
     }
 
     private void stopExecution() {
@@ -250,9 +305,12 @@ public class ScriptRunnerWindow extends Stage {
             activeHandle = null;
         }
         running = false;
-        runBtn.setDisable(false);
-        stopBtn.setDisable(true);
+        setRunningControls(false);
         statusLabel.setText("Stopped");
+    }
+
+    static String stripAnsi(String text) {
+        return text == null ? "" : text.replaceAll("\\u001B\\[[;\\d]*[A-Za-z]", "");
     }
 
     private void appendLine(String line) {

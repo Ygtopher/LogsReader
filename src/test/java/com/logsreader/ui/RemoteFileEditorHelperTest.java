@@ -24,4 +24,9 @@ class RemoteFileEditorHelperTest {
         String hash = SshService.sha256Hex("hello".getBytes(StandardCharsets.UTF_8));
         assertEquals("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", hash);
     }
+
+    @Test
+    void stripsAnsiEscapeCodesFromPtyOutput() {
+        assertEquals("Enter value: ", ScriptRunnerWindow.stripAnsi("\u001B[32mEnter value: \u001B[0m"));
+    }
 }
