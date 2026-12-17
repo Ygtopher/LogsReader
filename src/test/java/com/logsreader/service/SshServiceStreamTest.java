@@ -79,9 +79,10 @@ class SshServiceStreamTest {
 
     @Test
     void buildsScriptExecutionCommandsSafely() {
-        assertEquals("bash -- '/usr/share/adbanking/web/deploy.sh'",
+        assertEquals("cd '/usr/share/adbanking/web' && bash -- 'deploy.sh'",
                 SshService.buildScriptCommand("/usr/share/adbanking/web/deploy.sh", "", ""));
-        assertEquals("sudo -n bash -- '/tmp/my'\"'\"'script.sh' --dry-run",
-                SshService.buildScriptCommand("/tmp/my'script.sh", " --dry-run ", "sudo -n "));
+        assertEquals("cd '/tmp' && sudo -n sh -- 'load_bd_v2.sh' base_gatare_aprescloture_16_12_2026.sql.gz",
+                SshService.buildScriptCommand("/tmp/load_bd_v2.sh",
+                        " base_gatare_aprescloture_16_12_2026.sql.gz ", "sudo -n ", "sh"));
     }
 }

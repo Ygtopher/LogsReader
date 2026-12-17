@@ -544,10 +544,37 @@ public class SshService implements AutoCloseable {
      * Builds the remote shell command to run a {@code .sh} script with optional arguments and sudo prefix.
      */
     public static String buildScriptCommand(String remoteScriptPath, String rawArgs, String sudoPrefix) {
+        return buildScriptCommand(remoteScriptPath, rawArgs, sudoPrefix, "bash");
+    }
+
+    /**
+     * Builds the remote shell command to run a {@code .sh} script inside its parent directory
+     * using the selected shell ({@code sh} or {@code bash}), optional arguments, and sudo prefix.
+     */
+    public static String buildScriptCommand(
+            String remoteScriptPath,
+            String rawArgs,
+            String sudoPrefix,
+            String shell
+    ) {
         String prefix = sudoPrefix == null ? "" : sudoPrefix;
-        StringBuilder cmd = new StringBuilder(prefix)
-                .append("bash -- ")
-                .append(shellQuote(remoteScriptPath));
+        String chosenShell = "sh".equalsIgnoreCase(shell) ? "sh" : "bash";
+        int lastSlash = remoteScriptPath == null ? -1 : remoteScriptPath.lastIndexOf('/');
+        String parentDir = lastSlash > 0
+                ? remoteScriptPath.substring(0, lastSlash)
+                : (lastSlash == 0 ? "/" : "");
+        String scriptTarget = lastSlash >= 0
+                ? remoteScriptPath.substring(lastSlash + 1)
+                : remoteScriptPath;
+
+        StringBuilder cmd = new StringBuilder();
+        if (!parentDir.isEmpty()) {
+            cmd.append("cd ").append(shellQuote(parentDir)).append(" && ");
+        }
+        cmd.append(prefix)
+                .append(chosenShell)
+                .append(" -- ")
+                .append(shellQuote(scriptTarget));
         if (rawArgs != null && !rawArgs.isBlank()) {
             cmd.append(' ').append(rawArgs.trim());
         }
@@ -562,6 +589,7 @@ public class SshService implements AutoCloseable {
             String remoteScriptPath,
             String rawArgs,
             boolean useSudo,
+            String shell,
             Consumer<String> onStdoutLine,
             Consumer<String> onStderrLine,
             Consumer<Throwable> onError,
@@ -569,7 +597,7 @@ public class SshService implements AutoCloseable {
     ) throws JSchException, IOException {
         Session activeSession = requireConnectedSession();
         String prefix = useSudo ? sudoPrefix() : "";
-        String cmd = buildScriptCommand(remoteScriptPath, rawArgs, prefix);
+        String cmd = buildScriptCommand(remoteScriptPath, rawArgs, prefix, shell);
 
         ChannelExec channel = (ChannelExec) activeSession.openChannel("exec");
         channel.setPty(true);

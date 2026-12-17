@@ -29,4 +29,11 @@ class RemoteFileEditorHelperTest {
     void stripsAnsiEscapeCodesFromPtyOutput() {
         assertEquals("Enter value: ", ScriptRunnerWindow.stripAnsi("\u001B[32mEnter value: \u001B[0m"));
     }
+
+    @Test
+    void formatsFileArgumentTokensSafely() {
+        assertEquals("base_gatare_aprescloture_16_12_2026.sql.gz",
+                ScriptRunnerWindow.formatArgumentToken("base_gatare_aprescloture_16_12_2026.sql.gz"));
+        assertEquals("'backup file.sql.gz'", ScriptRunnerWindow.formatArgumentToken("backup file.sql.gz"));
+    }
 }

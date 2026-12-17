@@ -833,7 +833,11 @@ public class ConnectionTab extends Tab {
             showError("Select a .sh Script", "Select a .sh file to run.");
             return;
         }
-        ScriptRunnerWindow.promptAndRun(getWindow(), sshService, serverLabel, item.fullPath());
+        List<String> dirFiles = remoteFiles.stream()
+                .filter(f -> !f.directory())
+                .map(RemoteFileItem::name)
+                .toList();
+        ScriptRunnerWindow.promptAndRun(getWindow(), sshService, serverLabel, item.fullPath(), dirFiles);
     }
 
     private void openSelectedRemoteFileInEditor() {

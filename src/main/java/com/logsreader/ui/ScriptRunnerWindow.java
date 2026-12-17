@@ -10,6 +10,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
@@ -27,6 +28,7 @@ import javafx.stage.Window;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -40,6 +42,7 @@ public class ScriptRunnerWindow extends Stage {
     private final String serverLabel;
     private final String remoteScriptPath;
 
+    private ComboBox<String> shellBox;
     private TextField argsField;
     private CheckBox sudoCheck;
     private Button runBtn;
@@ -58,6 +61,7 @@ public class ScriptRunnerWindow extends Stage {
             SshService sshService,
             String serverLabel,
             String remoteScriptPath,
+            String initialShell,
             String initialArgs,
             boolean initialUseSudo
     ) {
@@ -69,7 +73,7 @@ public class ScriptRunnerWindow extends Stage {
             getIcons().addAll(ownerStage.getIcons());
         }
 
-        BorderPane root = buildUi(initialArgs, initialUseSudo);
+        BorderPane root = buildUi(initialShell, initialArgs, initialUseSudo);
         Scene scene = new Scene(root, 900, 580);
         if (owner != null && owner.getScene() != null) {
             scene.getStylesheets().addAll(owner.getScene().getStylesheets());
@@ -89,6 +93,20 @@ public class ScriptRunnerWindow extends Stage {
             String serverLabel,
             String remoteScriptPath
     ) {
+        promptAndRun(owner, sshService, serverLabel, remoteScriptPath, List.of());
+    }
+
+    /**
+     * Prompts the user for shell ({@code sh}/{@code bash}), optional arguments (with quick file
+     * picker from the current directory), and sudo confirmation before launching the runner window.
+     */
+    public static void promptAndRun(
+            Window owner,
+            SshService sshService,
+            String serverLabel,
+            String remoteScriptPath,
+            List<String> directoryFileNames
+    ) {
         if (!sshService.isConnected()) {
             Alert alert = new Alert(Alert.AlertType.ERROR, "Connect to the server first.", ButtonType.OK);
             alert.initOwner(owner);
@@ -105,9 +123,37 @@ public class ScriptRunnerWindow extends Stage {
         ButtonType runType = new ButtonType("Run Script", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(runType, ButtonType.CANCEL);
 
+        ComboBox<String> shellInput = new ComboBox<>();
+        shellInput.getItems().addAll("sh", "bash");
+        shellInput.setValue("sh");
+
         TextField argsInput = new TextField();
-        argsInput.setPromptText("Optional arguments (e.g. --dry-run)");
+        argsInput.setPromptText("Optional arguments (e.g. base_file.sql.gz)");
         argsInput.setPrefWidth(340);
+
+        String scriptFileName = remoteScriptPath.contains("/")
+                ? remoteScriptPath.substring(remoteScriptPath.lastIndexOf('/') + 1)
+                : remoteScriptPath;
+        ComboBox<String> fileArgPicker = new ComboBox<>();
+        fileArgPicker.setPromptText("Pick a file from this folder as argument...");
+        fileArgPicker.setPrefWidth(340);
+        if (directoryFileNames != null) {
+            for (String name : directoryFileNames) {
+                if (name != null && !name.isBlank() && !name.equals(scriptFileName)) {
+                    fileArgPicker.getItems().add(name);
+                }
+            }
+        }
+        fileArgPicker.setDisable(fileArgPicker.getItems().isEmpty());
+        fileArgPicker.setOnAction(e -> {
+            String chosen = fileArgPicker.getValue();
+            if (chosen == null || chosen.isBlank()) {
+                return;
+            }
+            String formatted = formatArgumentToken(chosen);
+            String current = argsInput.getText() == null ? "" : argsInput.getText().trim();
+            argsInput.setText(current.isEmpty() ? formatted : current + " " + formatted);
+        });
 
         CheckBox sudoInput = new CheckBox("Run with sudo");
         sudoInput.setSelected(sshService.isUseSudoEnabled());
@@ -119,30 +165,47 @@ public class ScriptRunnerWindow extends Stage {
         grid.setPadding(new Insets(12));
         grid.add(new Label("Script:"), 0, 0);
         grid.add(new Label(remoteScriptPath), 1, 0);
-        grid.add(new Label("Arguments:"), 0, 1);
-        grid.add(argsInput, 1, 1);
-        grid.add(sudoInput, 1, 2);
+        grid.add(new Label("Shell:"), 0, 1);
+        grid.add(shellInput, 1, 1);
+        grid.add(new Label("Pick File Arg:"), 0, 2);
+        grid.add(fileArgPicker, 1, 2);
+        grid.add(new Label("Arguments:"), 0, 3);
+        grid.add(argsInput, 1, 3);
+        grid.add(sudoInput, 1, 4);
         dialog.getDialogPane().setContent(grid);
 
         dialog.setResultConverter(btn -> btn == runType
-                ? new RunConfig(argsInput.getText(), sudoInput.isSelected())
+                ? new RunConfig(shellInput.getValue(), argsInput.getText(), sudoInput.isSelected())
                 : null);
 
         Optional<RunConfig> choice = dialog.showAndWait();
         choice.ifPresent(cfg -> {
             ScriptRunnerWindow window = new ScriptRunnerWindow(
-                    owner, sshService, serverLabel, remoteScriptPath, cfg.args(), cfg.useSudo());
+                    owner, sshService, serverLabel, remoteScriptPath, cfg.shell(), cfg.args(), cfg.useSudo());
             window.show();
             window.startExecution();
         });
     }
 
-    private record RunConfig(String args, boolean useSudo) {
+    static String formatArgumentToken(String fileName) {
+        if (fileName == null || fileName.isEmpty()) {
+            return "";
+        }
+        return fileName.chars().anyMatch(Character::isWhitespace)
+                ? SshService.shellQuote(fileName)
+                : fileName;
     }
 
-    private BorderPane buildUi(String initialArgs, boolean initialUseSudo) {
+    private record RunConfig(String shell, String args, boolean useSudo) {
+    }
+
+    private BorderPane buildUi(String initialShell, String initialArgs, boolean initialUseSudo) {
         Label scriptLabel = new Label(remoteScriptPath);
         scriptLabel.setStyle("-fx-font-weight: bold;");
+
+        shellBox = new ComboBox<>();
+        shellBox.getItems().addAll("sh", "bash");
+        shellBox.setValue("bash".equalsIgnoreCase(initialShell) ? "bash" : "sh");
 
         argsField = new TextField(initialArgs == null ? "" : initialArgs);
         argsField.setPromptText("Arguments...");
@@ -172,6 +235,7 @@ public class ScriptRunnerWindow extends Stage {
 
         HBox topBar = new HBox(8,
                 scriptLabel,
+                shellBox,
                 new Label("Args:"), argsField,
                 sudoCheck, runBtn, stopBtn, clearBtn, copyBtn);
         topBar.setAlignment(Pos.CENTER_LEFT);
@@ -226,10 +290,11 @@ public class ScriptRunnerWindow extends Stage {
         }
         running = true;
         setRunningControls(true);
+        String shell = shellBox.getValue();
         String args = argsField.getText();
         boolean useSudo = sudoCheck.isSelected();
         String cmdPreview = SshService.buildScriptCommand(
-                remoteScriptPath, args, useSudo ? "(sudo) " : "");
+                remoteScriptPath, args, useSudo ? "(sudo) " : "", shell);
         appendLine("=== [" + LocalTime.now().format(TIME_FMT) + "] Running: " + cmdPreview + " ===");
         statusLabel.setText("Running...");
         inputField.requestFocus();
@@ -239,6 +304,7 @@ public class ScriptRunnerWindow extends Stage {
                     remoteScriptPath,
                     args,
                     useSudo,
+                    shell,
                     line -> Platform.runLater(() -> appendLine(stripAnsi(line))),
                     errLine -> Platform.runLater(() -> appendLine("[STDERR] " + stripAnsi(errLine))),
                     err -> Platform.runLater(() -> appendLine("[ERROR] " + err.getMessage())),
