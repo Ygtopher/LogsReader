@@ -84,6 +84,7 @@ public class ConnectionTab extends Tab {
     private Button scanServicesBtn;
     private Button systemdBtn;
     private Button dockerBtn;
+    private Button healthBtn;
     private ToggleButton filesPanelToggle;
     private ToggleButton splitViewToggle;
     private HBox servicesBar;
@@ -212,6 +213,11 @@ public class ConnectionTab extends Tab {
         dockerBtn.setTooltip(new Tooltip("Stream docker logs for a running container"));
         dockerBtn.setOnAction(e -> pickAndOpenDockerContainer());
 
+        healthBtn = new Button("Server Health");
+        healthBtn.setDisable(true);
+        healthBtn.setTooltip(new Tooltip("Inspect CPU, RAM, disk, PostgreSQL queries, and run safe server optimizations"));
+        healthBtn.setOnAction(e -> openServerHealthWindow());
+
         splitViewToggle = new ToggleButton("Split View");
         splitViewToggle.setTooltip(new Tooltip("Show two log tab panes side-by-side"));
         splitViewToggle.setOnAction(e -> updateSplitView());
@@ -222,7 +228,7 @@ public class ConnectionTab extends Tab {
         filesPanelToggle.setOnAction(e -> setFilesPanelVisible(filesPanelToggle.isSelected()));
 
         HBox topBar = new HBox(6, filesPanelToggle, statusBadge, reconnectBtn, new Label("Path:"), pathField,
-                upBtn, goBtn, refreshBtn, scanServicesBtn, systemdBtn, dockerBtn, splitViewToggle);
+                upBtn, goBtn, refreshBtn, scanServicesBtn, systemdBtn, dockerBtn, healthBtn, splitViewToggle);
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.getStyleClass().add("toolbar-bar");
 
@@ -446,6 +452,7 @@ public class ConnectionTab extends Tab {
                     scanServicesBtn.setDisable(false);
                     systemdBtn.setDisable(false);
                     dockerBtn.setDisable(false);
+                    healthBtn.setDisable(false);
                     messageLabel.setText("Connected. Listed " + items.size() + " items in " + currentRemoteDir);
                     scanServicesAsync();
                     openPinnedFavorites();
@@ -478,9 +485,18 @@ public class ConnectionTab extends Tab {
         scanServicesBtn.setDisable(true);
         systemdBtn.setDisable(true);
         dockerBtn.setDisable(true);
+        healthBtn.setDisable(true);
         lastDetectedServices = List.of();
         renderServicesBar("Services: (disconnected)");
         messageLabel.setText("Disconnected.");
+    }
+
+    private void openServerHealthWindow() {
+        if (!sshService.isConnected()) {
+            showError("Not Connected", "Connect to the server first.");
+            return;
+        }
+        new ServerHealthWindow(getWindow(), sshService, executor, serverLabel).openAndRefresh();
     }
 
     private void scanServicesAsync() {
