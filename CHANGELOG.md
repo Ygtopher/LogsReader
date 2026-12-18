@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.15.0] - 2026-12-18
+
+### Added
+- **Server Health & Optimization Window**: Added `ServerHealthService` and `ServerHealthWindow` accessible via the **Server Health** toolbar button in `ConnectionTab`. Displays CPU load/cores, RAM/swap usage, disk space, top CPU/RAM processes, active PostgreSQL queries, PHP OPcache status, and automated recommendations, along with confirmation-guarded maintenance actions (**Free RAM Cache**, **Vacuum Journal (>7d)**, **PG VACUUM ANALYZE**, and **Restart Service...**).
+
 ## [1.14.0] - 2026-12-17
 
 ### Added
