@@ -2,6 +2,11 @@
 
 All notable changes to **Linux Logs Reader** are documented in this file.
 
+## [1.16.0] - 2026-12-30
+
+### Added
+- **2FA / Verification Code Support on SSH Connect**: Added `UIKeyboardInteractive` (`InteractiveUserInfo` and `InteractivePromptHandler`) in `SshService` and a **2FA / Verification Code** dialog in `ConnectionTab` so servers requiring TOTP/OTP or PAM `keyboard-interactive` authentication (direct or via bastion) prompt for the verification code during login.
+
 ## [1.15.0] - 2026-12-18
 
 ### Added
