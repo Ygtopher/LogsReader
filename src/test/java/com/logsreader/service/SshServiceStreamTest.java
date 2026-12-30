@@ -1,5 +1,6 @@
 package com.logsreader.service;
 
+import com.logsreader.model.AuthType;
 import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
@@ -84,5 +85,28 @@ class SshServiceStreamTest {
         assertEquals("cd '/tmp' && sudo -n sh -- 'load_bd_v2.sh' base_gatare_aprescloture_16_12_2026.sql.gz",
                 SshService.buildScriptCommand("/tmp/load_bd_v2.sh",
                         " base_gatare_aprescloture_16_12_2026.sql.gz ", "sudo -n ", "sh"));
+    }
+
+    @Test
+    void handlesKeyboardInteractivePasswordAnd2faPrompts() {
+        SshService.InteractiveUserInfo info = new SshService.InteractiveUserInfo(
+                "root@10.0.0.1",
+                AuthType.PASSWORD,
+                "my-secret",
+                "",
+                (target, instruction, promptText, echo) -> "123456"
+        );
+
+        String[] answers = info.promptKeyboardInteractive(
+                "root@10.0.0.1",
+                "",
+                "",
+                new String[]{"Password: ", "Verification code: "},
+                new boolean[]{false, false}
+        );
+
+        assertEquals(2, answers.length);
+        assertEquals("my-secret", answers[0]);
+        assertEquals("123456", answers[1]);
     }
 }

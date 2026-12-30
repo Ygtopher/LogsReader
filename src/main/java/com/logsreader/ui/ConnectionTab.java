@@ -50,6 +50,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
@@ -440,7 +441,7 @@ public class ConnectionTab extends Tab {
 
         executor.submit(() -> {
             try {
-                sshService.connect(profile);
+                sshService.connect(profile, this::promptTwoFactorOnFxThread);
                 List<RemoteFileItem> items = sshService.listDirectory(currentRemoteDir);
                 Platform.runLater(() -> {
                     pathField.setText(currentRemoteDir);
@@ -468,6 +469,55 @@ public class ConnectionTab extends Tab {
                 });
             }
         });
+    }
+
+    private String promptTwoFactorOnFxThread(String targetLabel, String instruction, String promptText, boolean echo) {
+        CompletableFuture<String> future = new CompletableFuture<>();
+        Platform.runLater(() -> {
+            try {
+                Dialog<String> dialog = new Dialog<>();
+                dialog.initOwner(getWindow());
+                dialog.setTitle("2FA / Verification Code");
+                dialog.setHeaderText("Authentication required for " + targetLabel);
+
+                ButtonType connectType = new ButtonType("Submit", ButtonBar.ButtonData.OK_DONE);
+                dialog.getDialogPane().getButtonTypes().addAll(connectType, ButtonType.CANCEL);
+
+                boolean looksLike2fa = promptText != null && (promptText.toLowerCase().contains("code")
+                        || promptText.toLowerCase().contains("otp")
+                        || promptText.toLowerCase().contains("token")
+                        || promptText.toLowerCase().contains("verification")
+                        || promptText.toLowerCase().contains("2fa"));
+                javafx.scene.control.TextInputControl inputField = (echo || looksLike2fa)
+                        ? new TextField()
+                        : new javafx.scene.control.PasswordField();
+                inputField.setPromptText("Enter verification code...");
+                inputField.setPrefWidth(280);
+
+                GridPane grid = new GridPane();
+                grid.setHgap(10);
+                grid.setVgap(8);
+                grid.setPadding(new Insets(12));
+                int row = 0;
+                if (instruction != null && !instruction.isBlank()) {
+                    grid.add(new Label(instruction.trim()), 0, row++, 2, 1);
+                }
+                grid.add(new Label(promptText == null || promptText.isBlank() ? "Code:" : promptText.trim()), 0, row);
+                grid.add(inputField, 1, row);
+                dialog.getDialogPane().setContent(grid);
+
+                dialog.setResultConverter(btn -> btn == connectType ? inputField.getText().trim() : null);
+                Platform.runLater(inputField::requestFocus);
+                future.complete(dialog.showAndWait().orElse(null));
+            } catch (Exception ex) {
+                future.completeExceptionally(ex);
+            }
+        });
+        try {
+            return future.get();
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private void openPinnedFavorites() {

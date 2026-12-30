@@ -7,6 +7,8 @@ import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.Session;
 import com.jcraft.jsch.SftpATTRS;
 import com.jcraft.jsch.SftpException;
+import com.jcraft.jsch.UIKeyboardInteractive;
+import com.jcraft.jsch.UserInfo;
 import com.logsreader.model.AuthType;
 import com.logsreader.model.RemoteFileItem;
 import com.logsreader.model.ServerProfile;
@@ -35,6 +37,7 @@ import java.util.Vector;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.Locale;
 
 /**
  * Manages SSH sessions, SFTP directory browsing/downloading, and live remote log tailing.
@@ -48,6 +51,10 @@ public class SshService implements AutoCloseable {
     private ServerProfile currentProfile;
 
     public synchronized void connect(ServerProfile profile) throws JSchException {
+        connect(profile, null);
+    }
+
+    public synchronized void connect(ServerProfile profile, InteractivePromptHandler promptHandler) throws JSchException {
         disconnect();
 
         JSch jsch = new JSch();
@@ -63,7 +70,8 @@ public class SshService implements AutoCloseable {
                     profile.getBastionAuthType(),
                     profile.getBastionPassword(),
                     profile.getBastionPrivateKeyPath(),
-                    profile.getBastionPassphrase()
+                    profile.getBastionPassphrase(),
+                    promptHandler
             );
             int localPort = bastionSession.setPortForwardingL(0, targetHost, targetPort);
             targetHost = "127.0.0.1";
@@ -78,7 +86,8 @@ public class SshService implements AutoCloseable {
                 profile.getAuthType(),
                 profile.getPassword(),
                 profile.getPrivateKeyPath(),
-                profile.getPassphrase()
+                profile.getPassphrase(),
+                promptHandler
         );
 
         this.session = newSession;
@@ -93,7 +102,8 @@ public class SshService implements AutoCloseable {
             AuthType authType,
             String password,
             String privateKeyPath,
-            String passphrase
+            String passphrase,
+            InteractivePromptHandler promptHandler
     ) throws JSchException {
         if (authType == AuthType.SSH_KEY) {
             String keyPath = privateKeyPath == null ? "" : privateKeyPath.trim();
@@ -123,10 +133,121 @@ public class SshService implements AutoCloseable {
                         ? "publickey,keyboard-interactive,password"
                         : "password,keyboard-interactive,publickey");
         newSession.setConfig(config);
+        newSession.setUserInfo(new InteractiveUserInfo(
+                username + "@" + host, authType, password, passphrase, promptHandler));
         newSession.setServerAliveInterval(15_000);
         newSession.setServerAliveCountMax(3);
         newSession.connect(CONNECT_TIMEOUT_MS);
         return newSession;
+    }
+
+    @FunctionalInterface
+    public interface InteractivePromptHandler {
+        /**
+         * Prompts the user for an interactive SSH authentication value (such as a 2FA/TOTP code).
+         * Returns {@code null} if the user cancels.
+         */
+        String prompt(String targetLabel, String instruction, String promptText, boolean echo);
+    }
+
+    static final class InteractiveUserInfo implements UserInfo, UIKeyboardInteractive {
+        private final String targetLabel;
+        private final AuthType authType;
+        private final String savedPassword;
+        private final String savedPassphrase;
+        private final InteractivePromptHandler handler;
+        private boolean autoFilledPassword = false;
+
+        InteractiveUserInfo(
+                String targetLabel,
+                AuthType authType,
+                String savedPassword,
+                String savedPassphrase,
+                InteractivePromptHandler handler
+        ) {
+            this.targetLabel = targetLabel;
+            this.authType = authType;
+            this.savedPassword = savedPassword;
+            this.savedPassphrase = savedPassphrase;
+            this.handler = handler;
+        }
+
+        @Override
+        public String getPassphrase() {
+            return savedPassphrase;
+        }
+
+        @Override
+        public String getPassword() {
+            return savedPassword;
+        }
+
+        @Override
+        public boolean promptPassword(String message) {
+            return savedPassword != null && !savedPassword.isEmpty();
+        }
+
+        @Override
+        public boolean promptPassphrase(String message) {
+            return savedPassphrase != null && !savedPassphrase.isEmpty();
+        }
+
+        @Override
+        public boolean promptYesNo(String message) {
+            return true;
+        }
+
+        @Override
+        public void showMessage(String message) {
+        }
+
+        @Override
+        public String[] promptKeyboardInteractive(
+                String destination,
+                String name,
+                String instruction,
+                String[] prompt,
+                boolean[] echo
+        ) {
+            if (prompt == null || prompt.length == 0) {
+                return new String[0];
+            }
+            String[] responses = new String[prompt.length];
+            for (int i = 0; i < prompt.length; i++) {
+                String p = prompt[i] == null ? "" : prompt[i];
+                if (!autoFilledPassword
+                        && authType == AuthType.PASSWORD
+                        && savedPassword != null && !savedPassword.isEmpty()
+                        && isPasswordPrompt(p)) {
+                    responses[i] = savedPassword;
+                    autoFilledPassword = true;
+                    continue;
+                }
+                if (handler == null) {
+                    return null;
+                }
+                boolean showInput = echo != null && i < echo.length && echo[i];
+                String answer = handler.prompt(targetLabel, instruction, p, showInput);
+                if (answer == null) {
+                    return null;
+                }
+                responses[i] = answer;
+            }
+            return responses;
+        }
+
+        static boolean isPasswordPrompt(String promptText) {
+            String lower = promptText == null ? "" : promptText.toLowerCase(Locale.ROOT);
+            if (!lower.contains("password")) {
+                return false;
+            }
+            return !lower.contains("one-time")
+                    && !lower.contains("otp")
+                    && !lower.contains("verification")
+                    && !lower.contains("token")
+                    && !lower.contains("2fa")
+                    && !lower.contains("code");
+        }
     }
 
     public synchronized boolean isConnected() {
